@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>手指搶答王</title>
+<style>
+  :root {
+    --bg: #070a14;
+    --panel: rgba(12, 16, 28, 0.82);
+    --line: rgba(255, 255, 255, 0.12);
+    --p1: #00e5ff;
+    --p2: #ff3df2;
+    --ok: #7cff6b;
+    --bad: #ff4d6d;
+    --amber: #ffb547;
+    --text: #e4ecff;
+    --muted: #8492b3;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+
+  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+    opacity: 0; transition: opacity .6s; filter: saturate(.4) brightness(.33); z-index: 0; }
+  #video.on { opacity: 1; }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+  body:not(.cam) #fx { display: none; }
+
+  #stage { position: fixed; inset: 0; z-index: 2; display: none; grid-template-columns: minmax(150px, 22%) 1fr minmax(150px, 22%);
+    gap: 18px; padding: 18px; }
+  body.playing #stage { display: grid; }
+
+  /* 玩家面板 */
+  .pl { background: var(--panel); border: 2px solid var(--line); border-radius: 16px; padding: 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px; backdrop-filter: blur(8px);
+    transition: border-color .2s, box-shadow .2s, opacity .2s; align-self: center; }
+  .pl[data-p="0"] { --c: var(--p1); }
+  .pl[data-p="1"] { --c: var(--p2); }
+  .pl .name { font-size: 22px; font-weight: 800; color: var(--c); letter-spacing: .08em; }
+  .pl .score { font-size: 54px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .pl .score.bump { animation: bump .5s; }
+  @keyframes bump { 30% { transform: scale(1.25); } }
+  .pl .det { position: relative; width: 112px; height: 112px; }
+  .pl .det svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .pl .det circle { fill: none; stroke-width: 8; }
+  .pl .det .bg { stroke: rgba(255,255,255,.08); }
+  .pl .det .fg { stroke: var(--c); stroke-linecap: round; transition: stroke-dashoffset .05s linear; }
+  .pl .det .num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 46px; font-weight: 800; color: var(--c); }
+  .pl .hint { font-size: 13px; color: var(--muted); text-align: center; min-height: 2.6em; line-height: 1.35; }
+  .pl.locked { opacity: .45; }
+  .pl.locked .hint { color: var(--bad); }
+  .pl.win { border-color: var(--c); box-shadow: 0 0 30px var(--c); }
+  .pl .keys { display: none; grid-template-columns: repeat(2, 1fr); gap: 8px; width: 100%; }
+  body.manual .pl .keys { display: grid; }
+  body.manual .pl .det { display: none; }
+  .pl .keys button { padding: 14px 0; font-size: 20px; font-weight: 800; border-radius: 10px; border: 2px solid var(--c);
+    background: rgba(255,255,255,.04); color: var(--c); cursor: pointer; }
+  .pl .keys button:active { background: var(--c); color: #000; }
+
+  /* 題目區 */
+  .center { display: flex; flex-direction: column; gap: 14px; justify-content: center; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 14px; font-size: 14px; color: var(--muted); }
+  .top .cat { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--amber); }
+  .timer { flex: 1; height: 10px; background: rgba(255,255,255,.08); border-radius: 999px; overflow: hidden; }
+  .timer i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--amber), var(--ok)); border-radius: 999px; }
+  .timer i.low { background: var(--bad); }
+  .q { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 26px 28px;
+    font-size: clamp(22px, 3.2vw, 38px); font-weight: 700; line-height: 1.35; text-align: center; backdrop-filter: blur(8px); }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .eq { display: none; justify-content: center; align-items: flex-end; gap: 5px; height: 34px; }
+  body.clip .eq { display: flex; }
+  .eq i { width: 7px; height: 30%; border-radius: 3px; background: linear-gradient(180deg, var(--amber), var(--p2)); }
+  body.clip.sounding .eq i { animation: eq .9s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay: -.2s; } .eq i:nth-child(3) { animation-delay: -.5s; }
+  .eq i:nth-child(4) { animation-delay: -.1s; } .eq i:nth-child(5) { animation-delay: -.7s; }
+  .eq i:nth-child(6) { animation-delay: -.35s; } .eq i:nth-child(7) { animation-delay: -.6s; }
+  @keyframes eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+  .custom { display: none; margin: -6px 0 18px; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+  body.wantCustom .custom { display: block; }
+  .custom label.pick { display: inline-block; margin: 4px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--amber); color: var(--amber); cursor: pointer; font-weight: 700; }
+  .custom input[type=file] { display: none; }
+  #trackInfo { color: var(--text); margin-top: 6px; }
+  #trackInfo.bad { color: var(--bad); }
+  .opt { position: relative; background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 16px 18px 16px 74px;
+    font-size: clamp(17px, 2.1vw, 26px); font-weight: 600; min-height: 76px; display: flex; align-items: center;
+    overflow: hidden; backdrop-filter: blur(8px); transition: border-color .2s, background .2s, opacity .3s; }
+  .opt .badge { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 46px; height: 46px; border-radius: 12px;
+    display: grid; place-items: center; font-size: 26px; font-weight: 800; background: rgba(255,255,255,.08); }
+  .opt .badge small { position: absolute; bottom: -2px; font-size: 9px; color: var(--muted); font-weight: 600; }
+  .opt .hold { position: absolute; left: 0; height: 5px; width: 0; }
+  .opt .hold.h0 { top: 0; background: var(--p1); box-shadow: 0 0 10px var(--p1); }
+  .opt .hold.h1 { bottom: 0; background: var(--p2); box-shadow: 0 0 10px var(--p2); }
+  .opt .mark { position: absolute; right: 12px; top: 8px; font-size: 13px; font-weight: 800; }
+  .opt.correct { border-color: var(--ok); background: rgba(124,255,107,.14); }
+  .opt.wrong { border-color: var(--bad); background: rgba(255,77,109,.12); }
+  .opt.dim { opacity: .35; }
+  .stage-locked .opt { opacity: .55; }
+  .msg { text-align: center; font-size: clamp(18px, 2.4vw, 28px); font-weight: 800; min-height: 1.4em; }
+
+  /* 選單 / 結算 */
+  .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px;
+    background: radial-gradient(ellipse at center, rgba(7,10,20,.7), rgba(7,10,20,.96)); }
+  .overlay.hidden { display: none; }
+  .card { max-width: 640px; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 28px;
+    text-align: center; backdrop-filter: blur(10px); max-height: 100%; overflow: auto; }
+  .card h1 { font-size: 40px; letter-spacing: .06em; background: linear-gradient(90deg, var(--p1), var(--amber), var(--p2));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card .sub { color: var(--muted); margin: 6px 0 18px; }
+  .rules { text-align: left; display: grid; gap: 8px; font-size: 15px; line-height: 1.5; margin-bottom: 18px; }
+  .rules div { display: flex; gap: 10px; }
+  .rules span { width: 26px; flex: none; text-align: center; }
+  .rules b { color: var(--amber); }
+  .fingers { display: flex; justify-content: center; gap: 10px; margin: 4px 0 18px; flex-wrap: wrap; }
+  .fingers div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; color: var(--muted); }
+  .fingers b { display: block; font-size: 24px; color: var(--text); }
+  .optsRow { margin-bottom: 18px; color: var(--muted); font-size: 14px; }
+  select { background: #111827; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; margin-left: 6px; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btns button { padding: 13px 26px; font-size: 17px; font-weight: 700; border-radius: 12px; border: none; cursor: pointer;
+    background: linear-gradient(90deg, var(--p1), var(--p2)); color: #050510; }
+  .btns button.alt { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .btns button:disabled { opacity: .6; cursor: wait; }
+  .note { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+  #error { display: none; margin-top: 14px; padding: 12px; border-radius: 10px; background: rgba(255,77,109,.12);
+    border: 1px solid rgba(255,77,109,.4); text-align: left; font-size: 14px; line-height: 1.5; }
+  #error.show { display: block; }
+  #error strong { display: block; color: var(--bad); }
+
+  .winner { font-size: 34px; font-weight: 800; margin: 8px 0 16px; }
+  .res { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px 18px; align-items: center; margin-bottom: 20px; font-size: 16px; }
+  .res .k { color: var(--muted); font-size: 13px; }
+  .res .a { color: var(--p1); font-weight: 800; font-size: 22px; text-align: right; }
+  .res .b { color: var(--p2); font-weight: 800; font-size: 22px; text-align: left; }
+
+  #count { position: fixed; inset: 0; z-index: 15; display: none; place-items: center; font-size: 160px; font-weight: 800;
+    color: var(--amber); text-shadow: 0 0 40px var(--amber); pointer-events: none; }
+  #count.show { display: grid; }
+
+  @media (max-width: 760px) {
+    #stage { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; padding: 10px; gap: 10px; }
+    .center { grid-column: 1 / -1; grid-row: 1; }
+    .pl { padding: 10px; }
+    .pl .score { font-size: 36px; }
+    .opts { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<video id="video" playsinline muted></video>
+<canvas id="fx"></canvas>
+
+<div id="stage">
+  <div class="pl" data-p="0">
+    <div class="name">P1</div>
+    <div class="score">0</div>
+    <div class="det"><svg viewBox="0 0 112 112"><circle class="bg" cx="56" cy="56" r="50"/><circle class="fg" cx="56" cy="56" r="50"/></svg><div class="num">–</div></div>
+    <div class="keys"><button data-a="0">1</button><button data-a="1">2</button><button data-a="2">3</button><button data-a="3">4</button></div>
+    <div class="hint"></div>
+  </div>
+  <div class="center" id="center">
+    <div class="top"><span id="qNo">第 1 / 10 題</span><span class="cat" id="qCat">常識</span><div class="timer"><i id="timerBar"></i></div><span id="timeTxt">15</span></div>
+    <div class="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="q" id="qText"></div>
+    <div class="opts" id="opts"></div>
+    <div class="msg" id="msg"></div>
+  </div>
+  <div class="pl" data-p="1">
+    <div class="name">P2</div>
+    <div class="score">0</div>
+    <div class="det"><svg viewBox="0 0 112 112"><circle class="bg" cx="56" cy="56" r="50"/><circle class="fg" cx="56" cy="56" r="50"/></svg><div class="num">–</div></div>
+    <div class="keys"><button data-a="0">1</button><button data-a="1">2</button><button data-a="2">3</button><button data-a="3">4</button></div>
+    <div class="hint"></div>
+  </div>
+</div>
+
+<div id="count"></div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <a href="../" style="display:inline-block;margin-bottom:10px;font-size:13px;color:#8a97b6;text-decoration:none">← 遊戲首頁</a>
+    <h1>手指搶答王</h1>
+    <p class="sub">雙人機智問答 · 比手指搶答選擇題 · 電子工程／金曲猜歌</p>
+    <div class="rules">
+      <div><span>👥</span>兩人並排站在鏡頭前：畫面<b>左邊是 P1</b>、<b>右邊是 P2</b>，各舉一隻手</div>
+      <div><span>☝</span>看完題目，比出 <b>1～4 根手指</b>選答案，<b>穩定維持 0.6 秒</b>就送出</div>
+      <div><span>⚡</span>先答對的人得分，答得越快加分越多（10～15 分）</div>
+      <div><span>✗</span>答錯扣 5 分，而且這題不能再答，換對手作答</div>
+      <div><span>✊</span>握拳或把手放下＝不作答</div>
+    </div>
+    <div class="fingers">
+      <div><b>☝</b>1 號</div><div><b>✌</b>2 號</div><div><b>3 指</b>3 號</div><div><b>4 指</b>4 號（拇指收起）</div>
+    </div>
+    <div class="optsRow">題庫
+      <select id="bankSel"><option value="ee" selected>電子工程</option><option value="music">金曲猜歌</option><option value="mix">混合</option><option value="custom">自訂猜歌（我的音樂檔）</option></select>
+      <span style="display:inline-block;width:12px"></span>題數
+      <select id="roundsSel"><option value="10" selected>10 題</option><option value="15">15 題</option><option value="20">20 題</option></select>
+      <span style="display:inline-block;width:12px"></span>作答時間
+      <select id="timeSel"><option value="10">10 秒</option><option value="15" selected>15 秒</option><option value="20">20 秒</option></select>
+    </div>
+    <div class="custom">
+      從電腦選幾首歌（至少 4 首），每題隨機播放其中一段讓兩人搶答。
+      <div><label class="pick">選擇音樂檔<input type="file" id="fileIn" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" multiple></label>
+        <label class="pick">選擇整個資料夾<input type="file" id="dirIn" webkitdirectory multiple></label></div>
+      檔名格式
+      <select id="nameFmt"><option value="as" selected>歌手 - 歌名</option><option value="sa">歌名 - 歌手</option><option value="t">只有歌名</option></select>
+      <div id="trackInfo">尚未選擇音樂檔</div>
+      <div style="font-size:12px">檔案只在這台電腦的瀏覽器播放，不會上傳。</div>
+    </div>
+    <div class="btns">
+      <button id="camBtn">開啟鏡頭開始</button>
+      <button id="keyBtn" class="alt">用鍵盤 / 觸控玩</button>
+    </div>
+    <p class="note">鍵盤：P1 按 <b>1 2 3 4</b>，P2 按 <b>7 8 9 0</b>。觸控螢幕可以兩人各點自己那側的按鈕。<br>影像只在本機瀏覽器處理，不會上傳。</p>
+    <div id="error"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="over">
+  <div class="card">
+    <h1>比賽結束</h1>
+    <div class="winner" id="winner"></div>
+    <div class="res">
+      <div class="a" id="r1Score">0</div><div class="k">總分</div><div class="b" id="r2Score">0</div>
+      <div class="a" id="r1Ok">0</div><div class="k">答對</div><div class="b" id="r2Ok">0</div>
+      <div class="a" id="r1Bad">0</div><div class="k">答錯</div><div class="b" id="r2Bad">0</div>
+      <div class="a" id="r1Spd">–</div><div class="k">平均答對秒數</div><div class="b" id="r2Spd">–</div>
+    </div>
+    <div class="btns">
+      <button id="againBtn">再玩一次</button>
+      <button id="menuBtn" class="alt">回主選單</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+// ===== 題庫：第一個選項是正確答案，出題時會打亂 =====
+const EE_BANK = [
+  ["基礎電學", "歐姆定律的公式是？", ["V = I × R", "V = I / R", "P = V / I", "R = V × I"]],
+  ["基礎電學", "電容的單位是？", ["法拉（F）", "亨利（H）", "歐姆（Ω）", "西門子（S）"]],
+  ["基礎電學", "電感的單位是？", ["亨利（H）", "法拉（F）", "特斯拉（T）", "韋伯（Wb）"]],
+  ["基礎電學", "2 A 電流流過 0.5 Ω 電阻，消耗多少功率？", ["2 W", "1 W", "4 W", "0.5 W"]],
+  ["基礎電學", "兩個 10 kΩ 電阻並聯，等效電阻是？", ["5 kΩ", "20 kΩ", "10 kΩ", "2.5 kΩ"]],
+  ["基礎電學", "兩個 10 µF 電容串聯，等效電容是？", ["5 µF", "20 µF", "10 µF", "100 µF"]],
+  ["基礎電學", "RC 電路的時間常數 τ 等於？", ["R × C", "R / C", "1 / (R × C)", "2π × R × C"]],
+  ["基礎電學", "1 kΩ 搭配 1 µF，RC 時間常數是多少？", ["1 ms", "1 µs", "1 s", "10 ms"]],
+  ["基礎電學", "RC 低通濾波器的 -3 dB 截止頻率是？", ["1 / (2πRC)", "2πRC", "1 / (RC)", "RC / 2π"]],
+  ["基礎電學", "LC 電路的共振頻率是？", ["1 / (2π√(LC))", "2π√(LC)", "1 / (LC)", "√(L / C)"]],
+  ["基礎電學", "-3 dB 大約代表功率變成原本的多少？", ["一半", "三分之一", "四分之一", "十分之一"]],
+  ["基礎電學", "電壓增益 20 dB 代表電壓放大幾倍？", ["10 倍", "20 倍", "100 倍", "2 倍"]],
+  ["基礎電學", "克希荷夫電流定律（KCL）指的是？", ["流入節點的電流總和等於流出", "迴路電壓總和為零", "電壓等於電流乘電阻", "功率守恆"]],
+  ["基礎電學", "戴維寧等效電路是由什麼組成？", ["電壓源串聯電阻", "電流源並聯電阻", "電壓源並聯電容", "電流源串聯電感"]],
+  ["基礎電學", "哪一種元件會「阻止電壓瞬間變化」？", ["電容", "電感", "電阻", "保險絲"]],
+  ["基礎電學", "哪一種元件會「阻止電流瞬間變化」？", ["電感", "電容", "電阻", "二極體"]],
+  ["基礎電學", "台灣市電的頻率是？", ["60 Hz", "50 Hz", "100 Hz", "120 Hz"]],
+  ["被動元件", "電阻色碼「棕 黑 紅」代表多少？", ["1 kΩ", "10 kΩ", "100 Ω", "102 Ω"]],
+  ["被動元件", "電阻色碼中「黃色」代表數字幾？", ["4", "3", "5", "6"]],
+  ["被動元件", "電阻色碼的誤差環是「金色」，代表誤差多少？", ["±5%", "±1%", "±10%", "±20%"]],
+  ["被動元件", "電容上標示「104」代表多少？", ["100 nF", "10 nF", "104 pF", "1 µF"]],
+  ["被動元件", "MLCC 的全名是？", ["多層陶瓷電容", "金屬膜電容", "鋁質電解電容", "多層線圈電感"]],
+  ["被動元件", "X7R 電容的額定溫度範圍是？", ["-55～+125 °C", "-55～+85 °C", "-30～+85 °C", "0～+70 °C"]],
+  ["被動元件", "MLCC 加上直流偏壓後，實際電容值通常會？", ["下降", "上升", "不變", "變成負的"]],
+  ["被動元件", "下列哪一種電容有極性，不能反接？", ["鋁質電解電容", "MLCC 陶瓷電容", "薄膜電容", "雲母電容"]],
+  ["被動元件", "0402 封裝（英制）的尺寸約是？", ["1.0 × 0.5 mm", "0.4 × 0.2 mm", "2.0 × 1.25 mm", "1.6 × 0.8 mm"]],
+  ["被動元件", "鐵氧體磁珠（Ferrite Bead）主要用途是？", ["濾除高頻雜訊", "儲存大量電能", "提高電壓", "量測電流"]],
+  ["被動元件", "PTC 自恢復保險絲的作用是？", ["過電流保護", "穩壓", "整流", "濾波"]],
+  ["半導體", "矽二極體的順向壓降大約是？", ["0.7 V", "0.2 V", "1.5 V", "3.3 V"]],
+  ["半導體", "下列哪一種二極體的順向壓降通常最低？", ["蕭特基二極體", "一般矽二極體", "LED", "齊納二極體"]],
+  ["半導體", "齊納二極體最常見的用途是？", ["穩壓", "發光", "放大訊號", "儲能"]],
+  ["半導體", "MOSFET 的三個腳位是？", ["G、D、S", "B、C、E", "A、K、G", "IN、OUT、GND"]],
+  ["半導體", "BJT 的三個腳位是？", ["B、C、E", "G、D、S", "A、K、G", "VCC、VEE、OUT"]],
+  ["半導體", "N 通道 MOSFET 導通的條件是？", ["Vgs 大於門檻電壓 Vth", "Vgs 小於 0", "Vds 等於 0", "閘極接地"]],
+  ["半導體", "MOSFET 的 Rds(on) 越小，代表？", ["導通損失越低", "切換越慢", "耐壓越高", "閘極電容越小"]],
+  ["半導體", "常用來做 ESD 保護的元件是？", ["TVS 二極體", "鋁質電解電容", "電感", "石英晶體"]],
+  ["半導體", "理想運算放大器的輸入阻抗是？", ["無限大", "零", "50 Ω", "1 kΩ"]],
+  ["半導體", "反相放大器的電壓增益是？", ["-Rf / Rin", "1 + Rf / Rin", "Rin / Rf", "1"]],
+  ["半導體", "電壓隨耦器（Voltage Follower）的增益是？", ["1", "0", "-1", "無限大"]],
+  ["電源", "Buck 轉換器的功能是？", ["降壓", "升壓", "整流", "隔離"]],
+  ["電源", "Boost 轉換器的功能是？", ["升壓", "降壓", "穩流", "濾波"]],
+  ["電源", "用 LDO 把 5 V 降到 3.3 V，效率大約是？", ["66%", "90%", "50%", "33%"]],
+  ["電源", "LDO 的「Dropout 電壓」指的是？", ["維持穩壓所需的最小輸入輸出壓差", "最大輸出電壓", "輸出漣波大小", "靜態電流"]],
+  ["電源", "提高 Buck 的切換頻率，通常可以讓電感？", ["變小", "變大", "不用電感", "改用電容取代"]],
+  ["電源", "去耦電容（Decoupling Cap）應該放在？", ["靠近 IC 電源腳", "靠近連接器", "板子邊緣", "離 IC 越遠越好"]],
+  ["電源", "單顆鋰離子電池的滿充電壓通常是？", ["4.2 V", "3.7 V", "5.0 V", "3.0 V"]],
+  ["電源", "熱阻 θJA 的單位是？", ["°C/W", "W/°C", "Ω/°C", "°C·W"]],
+  ["電源", "USB PD 3.1 EPR 最高可以供電多少？", ["240 W", "100 W", "60 W", "480 W"]],
+  ["數位", "12-bit ADC 共有幾個量化階？", ["4096", "1024", "2048", "65536"]],
+  ["數位", "十六進位 0xFF 等於十進位多少？", ["255", "256", "15", "511"]],
+  ["數位", "二進位 1010 等於十進位多少？", ["10", "12", "5", "8"]],
+  ["數位", "被稱為「萬用閘」、可以組出所有邏輯的是？", ["NAND", "XOR", "OR", "NOT"]],
+  ["數位", "兩個輸入「不同」時才輸出 1 的邏輯閘是？", ["XOR", "AND", "NOR", "XNOR"]],
+  ["數位", "依取樣定理，取樣頻率至少要是訊號最高頻率的幾倍？", ["2 倍", "1 倍", "4 倍", "10 倍"]],
+  ["數位", "PWM 占空比 25% 代表？", ["一個週期中 25% 的時間是高電位", "頻率降為 25%", "電壓固定為 25%", "每 4 個週期輸出一次"]],
+  ["數位", "RTC 常用的石英晶體頻率是？", ["32.768 kHz", "25 MHz", "12 MHz", "1 kHz"]],
+  ["數位", "DDR 記憶體的「Double Data Rate」是指？", ["時脈上升與下降緣都傳資料", "有兩組記憶體", "電壓加倍", "容量加倍"]],
+  ["介面", "I²C 使用哪兩條訊號線？", ["SDA、SCL", "TX、RX", "MOSI、MISO", "D+、D-"]],
+  ["介面", "I²C 匯流排為什麼需要上拉電阻？", ["腳位是開汲極（Open-Drain）", "為了限制電流", "為了提高頻寬", "為了做阻抗匹配"]],
+  ["介面", "下列哪一條是 SPI 的訊號線？", ["MOSI", "SDA", "CC", "TX"]],
+  ["介面", "UART 最基本需要哪兩條資料線？", ["TX、RX", "SDA、SCL", "CLK、CS", "D+、D-"]],
+  ["介面", "USB 2.0 High Speed 的速率是？", ["480 Mbps", "12 Mbps", "5 Gbps", "1.5 Mbps"]],
+  ["介面", "USB 3.0（USB 3.2 Gen 1）的速率是？", ["5 Gbps", "10 Gbps", "480 Mbps", "20 Gbps"]],
+  ["介面", "USB Type-C 的 CC 腳主要用途是？", ["偵測插入方向與角色、PD 通訊", "傳送高速資料", "供應 5 V 電源", "接地屏蔽"]],
+  ["介面", "PCIe Gen 4 每條 lane 的傳輸率是？", ["16 GT/s", "8 GT/s", "32 GT/s", "5 GT/s"]],
+  ["介面", "JTAG 主要用途是？", ["除錯、燒錄與邊界掃描", "傳送音訊", "供電", "影像輸出"]],
+  ["PCB", "USB 2.0 差動對的特性阻抗通常控制在？", ["90 Ω", "50 Ω", "100 Ω", "75 Ω"]],
+  ["PCB", "一般單端高速走線最常見的阻抗是？", ["50 Ω", "90 Ω", "100 Ω", "120 Ω"]],
+  ["PCB", "FR-4 板材的介電常數（Dk）大約是？", ["4.3", "1.0", "2.2", "10"]],
+  ["PCB", "PCB 銅厚 1 oz 大約是多厚？", ["35 µm", "10 µm", "70 µm", "100 µm"]],
+  ["PCB", "4 層板常見的疊構是？", ["訊號-地-電源-訊號", "地-地-訊號-訊號", "電源-訊號-訊號-電源", "訊號-訊號-地-電源"]],
+  ["PCB", "BGA 的全名是？", ["Ball Grid Array", "Board Gate Array", "Basic Grid Assembly", "Bus Gate Adapter"]],
+  ["PCB", "QFN 封裝的特色是？", ["四邊扁平、沒有外伸接腳", "底部有錫球", "接腳插入通孔", "只有兩邊有接腳"]],
+  ["PCB", "SAC305 無鉛焊錫的熔點大約是？", ["217 °C", "183 °C", "260 °C", "150 °C"]],
+  ["PCB", "SMT 是指？", ["表面黏著技術", "系統管理工具", "訊號匹配終端", "標準量測測試"]],
+  ["量測", "示波器的 10X 探棒會讓訊號衰減幾倍？", ["10 倍", "1 倍", "100 倍", "2 倍"]],
+  ["量測", "示波器的「頻寬」是以哪個衰減點定義？", ["-3 dB", "-1 dB", "-6 dB", "-10 dB"]],
+  ["量測", "用三用電表量電流時，電表應該？", ["串聯在電路中", "並聯在負載兩端", "直接接在電源兩端", "接在地與機殼之間"]],
+];
+
+// 金曲猜歌：只用「歌名 ↔ 原唱」出題（不放歌詞）
+const SONGS = [
+  ["晴天", "周杰倫"], ["七里香", "周杰倫"], ["稻香", "周杰倫"], ["告白氣球", "周杰倫"], ["青花瓷", "周杰倫"], ["說好的幸福呢", "周杰倫"],
+  ["倔強", "五月天"], ["突然好想你", "五月天"], ["知足", "五月天"], ["溫柔", "五月天"], ["戀愛ing", "五月天"],
+  ["江南", "林俊傑"], ["修煉愛情", "林俊傑"], ["她說", "林俊傑"], ["不為誰而作的歌", "林俊傑"],
+  ["小幸運", "田馥甄"], ["演員", "薛之謙"], ["泡沫", "鄧紫棋"], ["光年之外", "鄧紫棋"],
+  ["後來", "劉若英"], ["勇氣", "梁靜茹"], ["寧夏", "梁靜茹"], ["愛你", "王心凌"],
+  ["日不落", "蔡依林"], ["舞孃", "蔡依林"], ["大藝術家", "蔡依林"],
+  ["紅豆", "王菲"], ["匆匆那年", "王菲"], ["童話", "光良"], ["吻別", "張學友"],
+  ["月亮代表我的心", "鄧麗君"], ["甜蜜蜜", "鄧麗君"], ["浪人情歌", "伍佰"], ["挪威的森林", "伍佰"],
+  ["愛如潮水", "張信哲"], ["戀曲1990", "羅大佑"], ["好久不見", "陳奕迅"], ["十年", "陳奕迅"], ["K歌之王", "陳奕迅"],
+  ["魚仔", "盧廣仲"], ["刻在我心底的名字", "盧廣仲"], ["100種生活", "盧廣仲"],
+  ["天黑黑", "孫燕姿"], ["遇見", "孫燕姿"], ["綠光", "孫燕姿"], ["我懷念的", "孫燕姿"],
+  ["聽海", "張惠妹"], ["姊妹", "張惠妹"], ["如果你也聽說", "張惠妹"],
+  ["我很醜可是我很溫柔", "趙傳"], ["李白", "李榮浩"], ["年少有為", "李榮浩"],
+  ["Shape of You", "Ed Sheeran"], ["Someone Like You", "Adele"], ["Gangnam Style", "PSY"], ["Dynamite", "BTS"],
+  ["Blinding Lights", "The Weeknd"], ["bad guy", "Billie Eilish"], ["Despacito", "Luis Fonsi"], ["Lemon", "米津玄師"],
+];
+
+function musicQuestions(n) {
+  const singers = [...new Set(SONGS.map((s) => s[1]))];
+  const pickOther = (pool, not, k) => shuffle(pool.filter((x) => !not.includes(x))).slice(0, k);
+  return shuffle([...SONGS]).slice(0, n).map(([song, singer], i) => {
+    if (i % 2 === 0) {
+      return ["金曲猜歌", `《${song}》的原唱是？`, [singer, ...pickOther(singers, [singer], 3)]];
+    }
+    // 「哪一首是某歌手的歌」：其他三首要確定不是這位歌手唱的
+    const others = shuffle(SONGS.filter((s) => s[1] !== singer)).slice(0, 3).map((s) => `《${s[0]}》`);
+    return ["金曲猜歌", `下列哪一首是「${singer}」唱的？`, [`《${song}》`, ...others]];
+  });
+}
+
+// ===== 自訂猜歌：使用者自己的音樂檔 =====
+let tracks = [];       // { file, url, title, artist }
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|flac|opus|webm)$/i;
+function parseName(name, fmt) {
+  let base = name.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
+  base = base.replace(/^\d{1,3}\s*[.\-)\]]?\s+/, "");          // 去掉開頭的曲目編號「01. 」「02 - 」
+  if (fmt === "t") return { title: base, artist: "" };
+  const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/) || base.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+  if (!m) return { title: base, artist: "" };
+  const a = m[1].trim(), b = m[2].trim();
+  return fmt === "sa" ? { title: a, artist: b } : { title: b, artist: a };
+}
+function setTracks(files) {
+  tracks.forEach((t) => URL.revokeObjectURL(t.url));
+  const fmt = $("nameFmt").value;
+  const seen = new Set();
+  tracks = [...files].filter((f) => f.type.startsWith("audio/") || AUDIO_EXT.test(f.name)).map((file) => {
+    const { title, artist } = parseName(file.name, fmt);
+    return { file, url: URL.createObjectURL(file), title, artist };
+  }).filter((t) => (seen.has(t.title) ? false : (seen.add(t.title), true)));
+  showTrackInfo();
+}
+function reparseTracks() {
+  const fmt = $("nameFmt").value;
+  tracks.forEach((t) => Object.assign(t, parseName(t.file.name, fmt)));
+  showTrackInfo();
+}
+function showTrackInfo() {
+  const el = $("trackInfo");
+  if (!tracks.length) { el.textContent = "尚未選擇音樂檔"; el.className = ""; return; }
+  const ex = tracks.slice(0, 3).map((t) => (t.artist ? `${t.title}（${t.artist}）` : t.title)).join("、");
+  el.textContent = `已載入 ${tracks.length} 首：${ex}${tracks.length > 3 ? "…" : ""}`;
+  el.className = tracks.length < 4 ? "bad" : "";
+  if (tracks.length < 4) el.textContent += "（至少需要 4 首才能出題）";
+}
+function customQuestions(n) {
+  const titles = tracks.map((t) => t.title);
+  const artists = [...new Set(tracks.map((t) => t.artist).filter(Boolean))];
+  return shuffle([...tracks]).slice(0, n).map((t, i) => {
+    if (i % 2 === 1 && t.artist && artists.length >= 4) {
+      const others = shuffle(artists.filter((a) => a !== t.artist)).slice(0, 3);
+      return ["自訂猜歌", "🎵 這首歌是誰唱的？", [t.artist, ...others], t];
+    }
+    const others = shuffle(titles.filter((x) => x !== t.title)).slice(0, 3);
+    return ["自訂猜歌", "🎵 這首歌的歌名是？", [t.title, ...others], t];
+  });
+}
+
+// 播放片段：從歌曲 15%～55% 之間隨機開始，淡入
+const player = new Audio();
+player.preload = "auto";
+let fadeTimer = null;
+function playClip(track) {
+  stopClip();
+  if (!track) return;
+  document.body.classList.add("clip");
+  player.src = track.url;
+  player.volume = 0;
+  const go = () => {
+    const d = isFinite(player.duration) ? player.duration : 0;
+    if (d > 20) player.currentTime = d * (0.15 + Math.random() * 0.4);
+    player.play().then(() => document.body.classList.add("sounding")).catch((e) => console.warn(e));
+    let v = 0;
+    fadeTimer = setInterval(() => { v = Math.min(0.9, v + 0.09); player.volume = v; if (v >= 0.9) clearInterval(fadeTimer); }, 60);
+  };
+  if (player.readyState >= 1) go(); else player.addEventListener("loadedmetadata", go, { once: true });
+}
+function stopClip() {
+  clearInterval(fadeTimer);
+  player.pause();
+  document.body.classList.remove("clip", "sounding");
+}
+function startError() {
+  if ($("bankSel").value === "custom" && tracks.length < 4) return ["音樂檔不夠", "自訂猜歌至少需要 4 首歌，請先選擇音樂檔。"];
+  return null;
+}
+
+const BANKS = {
+  custom: (n) => customQuestions(n),
+  ee: (n) => shuffle([...EE_BANK]).slice(0, n),
+  music: (n) => musicQuestions(n),
+  mix: (n) => {
+    const a = Math.ceil(n / 2);
+    return shuffle([...BANKS.ee(a), ...BANKS.music(n - a)]);
+  },
+};
+
+const MP_VER = "1.2.3";
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+const HOLD = 0.6;       // 手指數要維持多久才送出（秒）
+const GRACE = 0.2;      // 偵測偶爾跳一下，在這段時間內不重算
+const READ_T = 1.0;     // 題目出現後先鎖住這麼久，讓兩人都看到
+const REVEAL_T = 2.8;   // 公布答案停留時間
+const P_OK = 10, P_SPEED = 5, P_BAD = -5;
+
+const $ = (id) => document.getElementById(id);
+const video = $("video"), fx = $("fx"), g = fx.getContext("2d");
+const menu = $("menu"), over = $("over"), camBtn = $("camBtn"), errBox = $("error");
+const plEls = [...document.querySelectorAll(".pl")];
+let W = innerWidth, H = innerHeight, DPR = 1;
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+  fx.width = W * DPR; fx.height = H * DPR;
+}
+addEventListener("resize", resize); resize();
+
+// ===== 音效 =====
+let ac = null;
+const audio = () => { try { ac = ac || new AudioContext(); ac.resume(); } catch {} return ac; };
+function tone(f, d, type = "sine", v = 0.15, slide = 0) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), gn = a.createGain(), t = a.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, f + slide), t + d);
+  gn.gain.setValueAtTime(v, t); gn.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(gn).connect(a.destination); o.start(t); o.stop(t + d);
+}
+const sfx = {
+  ok: () => { tone(660, 0.12, "triangle"); setTimeout(() => tone(990, 0.2, "triangle"), 110); },
+  bad: () => tone(220, 0.35, "sawtooth", 0.12, -120),
+  tick: () => tone(880, 0.05, "square", 0.05),
+  q: () => tone(520, 0.1, "sine", 0.1),
+  end: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.25, "triangle"), i * 130)),
+  timeout: () => tone(300, 0.4, "triangle", 0.12, -100),
+};
+
+// ===== 遊戲狀態 =====
+const mkP = (i) => ({ idx: i, name: `P${i + 1}`, score: 0, ok: 0, bad: 0, times: [],
+  locked: false, holdN: 0, holdT: 0, graceT: 0, seen: false });
+const players = [mkP(0), mkP(1)];
+const game = { mode: "menu", input: null, bank: "ee", rounds: 10, qtime: 15, list: [], qi: 0, q: null, phase: "read", t: 0, picks: [] };
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function buildList(n) {
+  return BANKS[game.bank](n).map(([cat, text, opts, track]) => {
+    const order = shuffle([0, 1, 2, 3]);
+    return { cat, text, opts: order.map((k) => opts[k]), ans: order.indexOf(0), track };
+  });
+}
+
+function startGame() {
+  game.bank = $("bankSel").value; game.rounds = +$("roundsSel").value; game.qtime = +$("timeSel").value;
+  game.list = buildList(game.rounds); game.qi = -1;
+  players.forEach((p, i) => Object.assign(p, mkP(i)));
+  plEls.forEach((el) => el.querySelector(".score").textContent = "0");
+  menu.classList.add("hidden"); over.classList.add("hidden");
+  document.body.classList.add("playing");
+  nextQuestion(true);
+  game.mode = "count"; game.t = 3;
+  $("count").classList.add("show");
+}
+
+function nextQuestion(silent) {
+  game.qi++;
+  if (game.qi >= game.list.length) return endGame();
+  game.q = game.list[game.qi]; game.phase = "read"; game.t = 0; game.picks = [];
+  if (game.mode === "playing") playClip(game.q.track); else stopClip();
+  players.forEach((p) => { p.locked = false; p.holdT = 0; });
+  $("qNo").textContent = `第 ${game.qi + 1} / ${game.list.length} 題`;
+  $("qCat").textContent = game.q.cat;
+  $("qText").textContent = game.q.text;
+  const box = $("opts"); box.innerHTML = "";
+  game.q.opts.forEach((o, i) => {
+    const d = document.createElement("div"); d.className = "opt";
+    d.innerHTML = `<div class="badge">${i + 1}</div><span></span><div class="hold h0"></div><div class="hold h1"></div><div class="mark"></div>`;
+    d.querySelector("span").textContent = o;
+    box.append(d);
+  });
+  $("center").classList.add("stage-locked");
+  setMsg("看題目…", "var(--muted)");
+  if (!silent) sfx.q();
+}
+
+function setMsg(t, c) { const m = $("msg"); m.textContent = t; m.style.color = c || "var(--text)"; }
+
+function submit(p, a) {
+  if (game.mode !== "playing" || game.phase !== "answer" || p.locked) return;
+  const optEl = $("opts").children[a];
+  const used = game.t;
+  if (a === game.q.ans) {
+    const pts = P_OK + Math.round(P_SPEED * Math.max(0, 1 - used / game.qtime));
+    p.score += pts; p.ok++; p.times.push(used);
+    optEl.querySelector(".mark").textContent = `${p.name} ✓`;
+    optEl.querySelector(".mark").style.color = p.idx ? "var(--p2)" : "var(--p1)";
+    bumpScore(p);
+    sfx.ok();
+    reveal(`${p.name} 答對！+${pts}（${used.toFixed(1)} 秒）`, p.idx ? "var(--p2)" : "var(--p1)", p);
+  } else {
+    p.score += P_BAD; p.bad++; p.locked = true;
+    optEl.classList.add("wrong");
+    const mk = optEl.querySelector(".mark");
+    mk.textContent = (mk.textContent ? mk.textContent + " " : "") + `${p.name} ✗`;
+    mk.style.color = "var(--bad)";
+    bumpScore(p);
+    sfx.bad();
+    const other = players[1 - p.idx];
+    if (other.locked) reveal("兩人都答錯了！", "var(--bad)");
+    else setMsg(`${p.name} 答錯 ${P_BAD}，換 ${other.name} 作答！`, "var(--bad)");
+  }
+}
+
+function reveal(text, color, winner) {
+  game.phase = "reveal"; game.t = 0;
+  [...$("opts").children].forEach((el, i) => {
+    if (i === game.q.ans) el.classList.add("correct");
+    else if (!el.classList.contains("wrong")) el.classList.add("dim");
+  });
+  plEls.forEach((el, i) => el.classList.toggle("win", winner === players[i]));
+  setMsg(text, color);
+}
+
+function bumpScore(p) {
+  const el = plEls[p.idx].querySelector(".score");
+  el.textContent = p.score;
+  el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
+}
+
+function endGame() {
+  game.mode = "over";
+  stopClip();
+  document.body.classList.remove("playing");
+  const [a, b] = players;
+  const w = $("winner");
+  if (a.score === b.score) { w.textContent = "平手！"; w.style.color = "var(--amber)"; }
+  else { const win = a.score > b.score ? a : b; w.textContent = `${win.name} 獲勝！`; w.style.color = win.idx ? "var(--p2)" : "var(--p1)"; }
+  const avg = (p) => p.times.length ? (p.times.reduce((s, x) => s + x, 0) / p.times.length).toFixed(1) + " 秒" : "–";
+  $("r1Score").textContent = a.score; $("r2Score").textContent = b.score;
+  $("r1Ok").textContent = a.ok; $("r2Ok").textContent = b.ok;
+  $("r1Bad").textContent = a.bad; $("r2Bad").textContent = b.bad;
+  $("r1Spd").textContent = avg(a); $("r2Spd").textContent = avg(b);
+  over.classList.remove("hidden");
+  sfx.end();
+}
+
+function updateFlow(dt) {
+  if (game.mode === "count") {
+    const before = Math.ceil(game.t);
+    game.t -= dt;
+    const c = $("count");
+    if (game.t <= 0) { c.classList.remove("show"); game.mode = "playing"; game.t = 0; sfx.q(); playClip(game.q.track); }
+    else { c.textContent = Math.ceil(game.t); if (Math.ceil(game.t) !== before) sfx.tick(); }
+    return;
+  }
+  if (game.mode !== "playing") return;
+  game.t += dt;
+  if (game.phase === "read" && game.t >= READ_T) {
+    game.phase = "answer"; game.t = 0;
+    players.forEach((p) => (p.holdT = 0));
+    $("center").classList.remove("stage-locked");
+    setMsg(game.input === "hand" ? "比手指搶答！" : "搶答！", "var(--amber)");
+    plEls.forEach((el) => el.classList.remove("win"));
+  } else if (game.phase === "answer") {
+    const left = game.qtime - game.t;
+    if (left <= 3 && Math.ceil(left) !== Math.ceil(left + dt)) sfx.tick();
+    if (left <= 0) { sfx.timeout(); reveal("時間到！", "var(--amber)"); }
+  } else if (game.phase === "reveal" && game.t >= REVEAL_T) {
+    plEls.forEach((el) => el.classList.remove("win"));
+    nextQuestion();
+  }
+}
+
+// ===== 手指偵測 =====
+let mp = null, landmarker = null, lastVideoTime = -1, lastResult = null, handsCacheRes = null, handsCacheT = 0;
+let seenHands = [];
+function toScreen(lm) {
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh);
+  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: W - (lm.x * vw * s + ox), y: lm.y * vh * s + oy };   // 鏡像
+}
+const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+
+// 數伸直的手指（食指～小指，拇指不算）
+function countFingers(lm) {
+  const ext = (tip, pip, mcp) => d3(lm[tip], lm[0]) > d3(lm[pip], lm[0]) * 1.1 && d3(lm[tip], lm[mcp]) > d3(lm[pip], lm[mcp]) * 1.5;
+  return [ext(8, 6, 5), ext(12, 10, 9), ext(16, 14, 13), ext(20, 18, 17)].filter(Boolean).length;
+}
+function analyzeHand(lm) {
+  const pts = lm.map(toScreen);
+  const palm = [0, 5, 9, 13, 17].reduce((a, k) => ({ x: a.x + pts[k].x / 5, y: a.y + pts[k].y / 5 }), { x: 0, y: 0 });
+  const size = Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y);
+  return { pts, palm, size, n: countFingers(lm) };
+}
+
+// 每一幀：左半邊最大的手給 P1、右半邊給 P2，再做「維持 0.6 秒才算」的判定
+function updateHands() {
+  const res = lastResult;
+  if (res === handsCacheRes) return;
+  const now = performance.now();
+  const dt = handsCacheT ? Math.min(0.2, (now - handsCacheT) / 1000) : 1 / 30;
+  handsCacheT = now; handsCacheRes = res;
+  const hs = (res?.landmarks || []).map(analyzeHand);
+  seenHands = hs;
+  const pick = (side) => hs.filter((h) => (side ? h.palm.x >= W / 2 : h.palm.x < W / 2)).sort((a, b) => b.size - a.size)[0];
+  players.forEach((p, i) => {
+    const h = pick(i);
+    if (h) h.player = i;
+    p.seen = !!h;
+    feedCount(p, h ? h.n : 0, dt);
+  });
+}
+
+function feedCount(p, n, dt) {
+  if (n === p.holdN) { p.graceT = 0; if (n > 0) p.holdT += dt; }
+  else {
+    p.graceT += dt;
+    if (p.holdN === 0 || p.graceT >= GRACE - 1e-6) { p.holdN = n; p.holdT = 0; p.graceT = 0; }
+    else p.holdT += dt;   // 短暫誤判期間照樣累計，避免一閃就要重來
+  }
+  if (p.holdN > 0 && p.holdT >= HOLD - 1e-6 && game.mode === "playing" && game.phase === "answer" && !p.locked) {
+    submit(p, p.holdN - 1);
+    p.holdT = 0;
+  }
+}
+
+// ===== 鍵盤 / 觸控 =====
+addEventListener("keydown", (e) => {
+  if (game.input !== "manual") return;
+  const k1 = "1234".indexOf(e.key), k2 = "7890".indexOf(e.key);
+  if (k1 >= 0) submit(players[0], k1);
+  if (k2 >= 0) submit(players[1], k2);
+});
+plEls.forEach((el, i) => el.querySelectorAll(".keys button").forEach((b) =>
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); submit(players[i], +b.dataset.a); })));
+
+// ===== 畫面更新 =====
+const CIRC = 2 * Math.PI * 50;
+plEls.forEach((el) => { const c = el.querySelector(".fg"); c.style.strokeDasharray = CIRC; c.style.strokeDashoffset = CIRC; });
+function updateUi() {
+  if (game.mode !== "playing" && game.mode !== "count") return;
+  const left = game.phase === "answer" ? Math.max(0, game.qtime - game.t) : game.phase === "read" ? game.qtime : 0;
+  const bar = $("timerBar");
+  bar.style.width = `${(left / game.qtime) * 100}%`;
+  bar.classList.toggle("low", left <= 3);
+  $("timeTxt").textContent = Math.ceil(left);
+  const optEls = [...$("opts").children];
+  optEls.forEach((el) => el.querySelectorAll(".hold").forEach((h) => (h.style.width = "0")));
+  players.forEach((p, i) => {
+    const el = plEls[i];
+    el.classList.toggle("locked", p.locked && game.phase === "answer");
+    const hint = el.querySelector(".hint");
+    if (game.input === "hand") {
+      el.querySelector(".num").textContent = p.seen ? (p.holdN || "✊") : "–";
+      const prog = game.phase === "answer" && !p.locked && p.holdN > 0 ? Math.min(1, p.holdT / HOLD) : 0;
+      el.querySelector(".fg").style.strokeDashoffset = CIRC * (1 - prog);
+      if (prog > 0 && optEls[p.holdN - 1]) optEls[p.holdN - 1].querySelector(`.h${i}`).style.width = `${prog * 100}%`;
+      hint.textContent = p.locked && game.phase === "answer" ? "這題答錯了，等下一題"
+        : !p.seen ? `把手舉到畫面${i ? "右" : "左"}半邊`
+        : game.phase === "read" ? "準備…" : p.holdN ? `維持住 = 選 ${p.holdN} 號` : "比 1～4 根手指作答";
+    } else {
+      hint.textContent = p.locked && game.phase === "answer" ? "這題答錯了，等下一題" : `按鍵 ${i ? "7 8 9 0" : "1 2 3 4"}`;
+    }
+  });
+}
+
+function drawHands() {
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (game.input !== "hand") return;
+  g.save(); g.setLineDash([10, 12]); g.strokeStyle = "rgba(255,255,255,.18)"; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.stroke(); g.restore();
+  const bones = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+  for (const h of seenHands) {
+    const col = h.player === 0 ? "#00e5ff" : h.player === 1 ? "#ff3df2" : "rgba(255,255,255,.35)";
+    g.strokeStyle = col; g.lineWidth = 3; g.globalAlpha = 0.75;
+    g.beginPath(); for (const [a, b] of bones) { g.moveTo(h.pts[a].x, h.pts[a].y); g.lineTo(h.pts[b].x, h.pts[b].y); } g.stroke();
+    g.fillStyle = col;
+    for (const k of [8, 12, 16, 20]) { g.beginPath(); g.arc(h.pts[k].x, h.pts[k].y, 6, 0, Math.PI * 2); g.fill(); }
+    if (h.player != null) {
+      g.globalAlpha = 1; g.font = "800 34px Segoe UI, sans-serif"; g.textAlign = "center";
+      g.fillText(h.n || "✊", h.palm.x, h.palm.y - h.size * 1.6);
+    }
+    g.globalAlpha = 1;
+  }
+}
+
+// ===== 主迴圈 =====
+let prevT = performance.now();
+function frame() {
+  requestAnimationFrame(frame);
+  const now = performance.now();
+  const dt = Math.min((now - prevT) / 1000, 0.05); prevT = now;
+  if (game.input === "hand" && landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { lastResult = landmarker.detectForVideo(video, now); } catch (e) { console.error(e); }
+  }
+  if (game.input === "hand") updateHands();
+  updateFlow(dt);
+  updateUi();
+  drawHands();
+}
+requestAnimationFrame(frame);
+
+// ===== 鏡頭與模型 =====
+function showError(title, msg) {
+  errBox.innerHTML = "";
+  const s = document.createElement("strong"); s.textContent = title;
+  errBox.append(s, document.createTextNode(msg));
+  errBox.classList.add("show");
+  camBtn.disabled = false; camBtn.textContent = "重新嘗試";
+}
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
+    throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS 或 localhost 存取鏡頭。可以先用鍵盤玩。" };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream;
+    await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+    await video.play();
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點網址列左側的鎖頭圖示，把「攝影機」改成「允許」後重新嘗試；或改用鍵盤玩。"],
+      NotFoundError: ["找不到鏡頭", "沒有偵測到攝影機，可以改用鍵盤玩。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg };
+  }
+}
+async function loadModel() {
+  if (landmarker) return;
+  try { mp = await import(MP_URL); }
+  catch { throw { title: "無法載入 MediaPipe", msg: "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。" }; }
+  const fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM);
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 4,
+    minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 });
+  try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch {
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+    catch { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 下載模型，請檢查網路。" }; }
+  }
+}
+camBtn.addEventListener("click", async () => {
+  audio(); errBox.classList.remove("show");
+  const se = startError(); if (se) return showError(...se);
+  camBtn.disabled = true; camBtn.textContent = "開啟鏡頭中…";
+  try {
+    if (!video.srcObject) await startCamera();
+    camBtn.textContent = "載入手部模型…（第一次約 10–30 秒）";
+    await loadModel();
+    game.input = "hand"; video.classList.add("on");
+    document.body.classList.add("cam"); document.body.classList.remove("manual");
+    camBtn.disabled = false; camBtn.textContent = "開啟鏡頭開始";
+    startGame();
+  } catch (err) { console.error(err); showError(err.title || "發生錯誤", err.msg || String(err)); }
+});
+$("keyBtn").addEventListener("click", () => {
+  audio(); errBox.classList.remove("show");
+  const se = startError(); if (se) { showError(...se); camBtn.textContent = "開啟鏡頭開始"; return; } game.input = "manual";
+  document.body.classList.add("manual"); document.body.classList.remove("cam");
+  startGame();
+});
+$("againBtn").addEventListener("click", () => { audio(); startGame(); });
+$("menuBtn").addEventListener("click", () => { stopClip(); over.classList.add("hidden"); menu.classList.remove("hidden"); game.mode = "menu"; });
+// 自訂猜歌：選檔與題庫切換
+$("fileIn").addEventListener("change", (e) => setTracks(e.target.files));
+$("dirIn").addEventListener("change", (e) => setTracks(e.target.files));
+$("nameFmt").addEventListener("change", reparseTracks);
+const syncBank = () => document.body.classList.toggle("wantCustom", $("bankSel").value === "custom");
+$("bankSel").addEventListener("change", syncBank); syncBank();
+</script>
+</body>
+</html>

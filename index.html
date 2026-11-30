@@ -3,841 +3,145 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>手刀切水果</title>
+<title>手勢遊戲機</title>
 <style>
   :root {
-    --bg: #0b0710;
-    --panel: rgba(16, 10, 24, 0.74);
-    --line: rgba(255, 194, 74, 0.3);
-    --gold: #ffc24a;
-    --red: #ff4d6d;
+    --bg: #060912;
+    --card: rgba(16, 21, 36, 0.86);
+    --line: rgba(255, 255, 255, 0.1);
+    --text: #e4ecff;
+    --muted: #8a97b6;
     --cyan: #00e5ff;
-    --text: #fff3e0;
-    --muted: #b9a894;
+    --mag: #ff3df2;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; color: var(--text);
-    background: radial-gradient(ellipse at 50% 35%, #2a1a2e 0%, #140c18 55%, #07040a 100%);
-    font-family: "Microsoft JhengHei", "Noto Sans TC", "Segoe UI", system-ui, sans-serif;
-    user-select: none; -webkit-user-select: none; }
+  body { min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; overflow-x: hidden; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1;
+    background:
+      radial-gradient(ellipse 60% 40% at 15% 0%, rgba(0,229,255,.16), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 85% 10%, rgba(255,61,242,.14), transparent 70%),
+      linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px) 0 0 / 44px 44px,
+      linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px) 0 0 / 44px 44px; }
 
-  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
-    opacity: 0; transition: opacity .6s; filter: saturate(.7) brightness(.55); z-index: 0; }
-  #video.on { opacity: 1; }
-  #video.off { opacity: 0 !important; }
-  #shade { position: fixed; inset: 0; z-index: 1; pointer-events: none;
-    background: radial-gradient(ellipse at center, rgba(10,5,14,.15) 40%, rgba(5,2,8,.75) 100%); }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; touch-action: none; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 48px 20px 60px; }
+  header { text-align: center; margin-bottom: 40px; }
+  .logo { font-size: 58px; line-height: 1; margin-bottom: 10px; filter: drop-shadow(0 0 18px rgba(0,229,255,.5)); }
+  h1 { font-size: clamp(34px, 6vw, 56px); letter-spacing: .08em; font-weight: 900;
+    background: linear-gradient(90deg, var(--cyan), var(--amber), var(--mag)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header p { color: var(--muted); margin-top: 10px; font-size: 16px; line-height: 1.6; }
 
-  .hud { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 12px; }
-  #scoreBox { top: 16px; left: 16px; padding: 10px 18px 12px; min-width: 150px; }
-  #scoreBox .label { font-size: 11px; letter-spacing: .2em; color: var(--muted); }
-  #score { font-size: 40px; font-weight: 700; line-height: 1.1; color: var(--gold);
-    font-variant-numeric: tabular-nums; text-shadow: 0 0 16px rgba(255,194,74,.5); }
-  #best { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  #lives { top: 16px; right: 16px; padding: 10px 14px; display: flex; gap: 8px; font-size: 26px; line-height: 1; }
-  #lives span { transition: transform .25s, opacity .25s, filter .25s; }
-  #lives span.lost { opacity: .25; filter: grayscale(1); transform: scale(.8); }
-  #pkHud { top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 16px; display: none;
-    align-items: center; gap: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #pkHud.show { display: flex; }
-  #pkHud .p { text-align: center; min-width: 84px; }
-  #pkHud .p .label { font-size: 11px; letter-spacing: .15em; color: var(--muted); }
-  #pkHud .p .s { font-size: 34px; font-weight: 800; line-height: 1.1; }
-  #pkHud .p1 .s { color: var(--cyan); text-shadow: 0 0 14px rgba(0,229,255,.5); }
-  #pkHud .p2 .s { color: #ff3df2; text-shadow: 0 0 14px rgba(255,61,242,.5); }
-  #pkTimer { font-size: 26px; font-weight: 800; color: var(--gold); min-width: 54px; text-align: center; }
-  #pkTimer.hurry { color: var(--red); animation: pulse .5s infinite alternate; }
-  @keyframes pulse { to { transform: scale(1.15); } }
-  .hidden-hud { display: none !important; }
-  #statusBox { left: 16px; bottom: 16px; padding: 8px 12px; font-size: 12px; color: var(--muted);
-    font-variant-numeric: tabular-nums; line-height: 1.6; max-width: calc(100vw - 32px); }
-  #statusBox b { color: var(--text); font-weight: 600; }
+  h2 { font-size: 15px; letter-spacing: .22em; color: var(--muted); margin: 0 0 16px 4px; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin-bottom: 44px; }
 
-  #banner { position: fixed; z-index: 9; left: 50%; top: 16%; transform: translateX(-50%); text-align: center;
-    pointer-events: none; transition: opacity .35s; width: min(640px, calc(100vw - 32px)); }
-  #banner.hidden { opacity: 0; }
-  #banner h2 { font-size: clamp(30px, 5vw, 52px); font-weight: 800; letter-spacing: .1em;
-    background: linear-gradient(90deg, #ffe07a, #ff8a3d, #ff4d6d); -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 4px 18px rgba(255,120,60,.35)); }
-  #banner p { margin-top: 10px; font-size: clamp(14px, 2vw, 18px); color: var(--text); opacity: .9; line-height: 1.6; }
-  #banner .big { font-size: clamp(20px, 3vw, 28px); color: var(--gold); font-weight: 700; margin-top: 8px; }
+  .card { position: relative; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line);
+    border-radius: 18px; overflow: hidden; text-decoration: none; color: inherit; backdrop-filter: blur(8px);
+    transition: transform .2s, border-color .2s, box-shadow .2s; }
+  .card:hover, .card:focus-visible { transform: translateY(-4px); border-color: var(--c); box-shadow: 0 10px 40px -10px var(--c); outline: none; }
+  .art { height: 140px; display: grid; place-items: center; font-size: 66px; position: relative;
+    background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--c) 30%, transparent), transparent 70%), rgba(255,255,255,.02);
+    border-bottom: 1px solid var(--line); }
+  .art .no { position: absolute; top: 12px; left: 14px; font-size: 12px; font-weight: 800; color: var(--c); letter-spacing: .1em; }
+  .body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .card h3 { font-size: 21px; font-weight: 800; }
+  .card .desc { font-size: 14px; color: var(--muted); line-height: 1.6; flex: 1; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tags span { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); }
+  .tags span.hot { border-color: var(--c); color: var(--c); }
+  .play { margin-top: 4px; align-self: flex-start; font-weight: 800; font-size: 15px; padding: 9px 18px; border-radius: 10px;
+    background: var(--c); color: #05070d; }
+  .card.tool .play { background: transparent; color: var(--c); border: 1px solid var(--c); }
 
-  #overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; transition: opacity .4s;
-    background: rgba(5,2,8,.55); }
-  #overlay.hidden { opacity: 0; pointer-events: none; }
-  .card { text-align: center; padding: 34px 36px; max-width: min(540px, calc(100vw - 32px)); }
-  .card .logo { font-size: 64px; line-height: 1; margin-bottom: 10px; }
-  .card h1 { font-size: 34px; font-weight: 800; letter-spacing: .12em; margin-bottom: 10px;
-    background: linear-gradient(90deg, #ffe07a, #ff8a3d, #ff4d6d); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .card p { color: var(--muted); font-size: 14px; line-height: 1.8; margin-bottom: 24px; }
-  .card p b { color: var(--text); }
-  .btns { display: flex; flex-direction: column; gap: 12px; align-items: center; }
-  button.main { font: inherit; font-size: 18px; font-weight: 700; letter-spacing: .12em; color: #1a0e05;
-    background: linear-gradient(90deg, #ffd25e, #ff9a3d); border: 0; border-radius: 999px; padding: 14px 44px; cursor: pointer;
-    box-shadow: 0 6px 24px rgba(255,150,60,.45); transition: transform .15s, box-shadow .15s; }
-  button.main:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(255,150,60,.6); }
-  button.main:disabled { opacity: .55; cursor: wait; }
-  button.sub { font: inherit; font-size: 13px; color: var(--muted); background: none; border: 1px solid rgba(185,168,148,.35);
-    border-radius: 999px; padding: 8px 20px; cursor: pointer; }
-  button.sub:hover { color: var(--text); border-color: var(--text); }
-  #error { display: none; margin-top: 20px; text-align: left; font-size: 13px; line-height: 1.7;
-    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.1); color: #ffc2cd; border-radius: 8px; padding: 12px 14px; }
-  #error.show { display: block; }
-  #error strong { color: var(--red); display: block; margin-bottom: 4px; }
-
-  /* 開場面板顯示時，把遊戲 HUD 藏起來，避免在手機上跟面板疊在一起 */
-  body.booting .hud { display: none !important; }
-  #overlay { overflow-y: auto; padding: 16px 0; }
-  .touch-only { display: none; }
-  body.touch .touch-only { display: inline; }
-  body.touch .desk-only { display: none; }
-
-  @media (max-width: 600px) {
-    #score { font-size: 32px; }
-    #scoreBox { min-width: 0; padding: 8px 12px; }
-    #lives { font-size: 20px; padding: 8px 10px; }
-    #pkHud { gap: 10px; padding: 6px 10px; }
-    #pkHud .p { min-width: 56px; }
-    #pkHud .p .s { font-size: 26px; }
-    #banner { top: 20%; }
-    .card { padding: 20px 18px; }
-    .card .logo { font-size: 48px; }
-    .card h1 { font-size: 28px; }
-    .card p { font-size: 13px; line-height: 1.7; margin-bottom: 18px; }
-    #statusBox { font-size: 11px; }
-  }
-  @media (max-height: 560px) {
-    .card .logo { display: none; }
-    .card p { margin-bottom: 12px; }
-  }
+  .tips { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px; font-size: 14px;
+    color: var(--muted); line-height: 1.8; }
+  .tips b { color: var(--text); }
+  .tips ul { padding-left: 20px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 30px; }
 </style>
 </head>
-<body class="booting">
-  <video id="video" playsinline muted></video>
-  <div id="shade"></div>
-  <canvas id="game"></canvas>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">🖐️</div>
+    <h1>手勢遊戲機</h1>
+    <p>打開鏡頭，用手玩遊戲。切水果、拉弓、開槍、比手指搶答，單人或兩人一起都可以。<br>沒有鏡頭也能用滑鼠、鍵盤或觸控玩。</p>
+  </header>
 
-  <div id="scoreBox" class="hud">
-    <div class="label">SCORE</div>
-    <div id="score">0</div>
-    <div id="best">最佳 0</div>
-  </div>
-  <div id="lives" class="hud"><span>❤️</span><span>❤️</span><span>❤️</span></div>
-  <div id="pkHud" class="hud">
-    <div class="p p1"><div class="label">玩家 1</div><div class="s" id="pk1">0</div></div>
-    <div id="pkTimer">60</div>
-    <div class="p p2"><div class="label">玩家 2</div><div class="s" id="pk2">0</div></div>
-  </div>
-  <div id="statusBox" class="hud"><b id="modeText">待機中</b>　<span id="statusText">尚未開始</span><br>
-    <span class="desk-only">C 隱藏／顯示鏡頭　M 靜音　空白鍵 單人　P 雙人 PK</span></div>
-
-  <div id="banner" class="hidden"><h2 id="bannerTitle"></h2><p class="big" id="bannerBig"></p><p id="bannerSub"></p></div>
-
-  <div id="overlay">
-    <div class="card">
-      <div class="logo">🍉</div>
-      <h1>手刀切水果</h1>
-      <p>對著鏡頭揮動<b>食指</b>當刀，快速劃過水果就能切開。<br>
-        漏接水果扣一顆心，切到炸彈也扣一顆心，三顆心用完遊戲結束。<br>
-        一刀連切三顆以上有連切加分。<br>
-        <b>雙人 PK</b>：兩人左右並排站，各切自己那半邊，限時 60 秒比分數。<br>
-        影像只在本機瀏覽器處理，不會上傳。</p>
-      <div class="btns">
-        <button id="startBtn" class="main">開啟鏡頭開始</button>
-        <button id="mouseBtn" class="sub"><span class="desk-only">沒有鏡頭？改用滑鼠玩</span><span class="touch-only">不開鏡頭，改用手指滑螢幕玩</span></button>
+  <h2>遊戲</h2>
+  <div class="grid">
+    <a class="card" href="fruit/" style="--c: #ff8a3d">
+      <div class="art"><span class="no">01</span>🍉</div>
+      <div class="body">
+        <h3>手刀切水果</h3>
+        <div class="desc">揮動食指當刀，劃過飛起來的水果把它切開，小心別切到炸彈。雙人 PK 兩邊球路相同，限時比分數。</div>
+        <div class="tags"><span class="hot">單人 / 雙人 PK</span><span>鏡頭</span><span>滑鼠 / 觸控</span></div>
+        <span class="play">開始玩 →</span>
       </div>
-      <div id="error"></div>
-    </div>
+    </a>
+    <a class="card" href="hand-bow/" style="--c: var(--lime)">
+      <div class="art"><span class="no">02</span>🏹</div>
+      <div class="body">
+        <h3>雙手拉弓</h3>
+        <div class="desc">一手握弓、一手捏住往後拉弦，放開就射箭。限時內射中越多飄浮標靶分數越高。</div>
+        <div class="tags"><span class="hot">單人</span><span>鏡頭</span><span>滑鼠</span></div>
+        <span class="play">開始玩 →</span>
+      </div>
+    </a>
+    <a class="card" href="hand-bow/duel.html" style="--c: var(--cyan)">
+      <div class="art"><span class="no">03</span>⚔️</div>
+      <div class="body">
+        <h3>拉弓雙人對戰</h3>
+        <div class="desc">兩人各守一座塔，隔著城牆對射，先打爆對方的塔就贏。射氣球可以拿三連發或補血。</div>
+        <div class="tags"><span class="hot">雙人對戰</span><span>鏡頭</span><span>滑鼠 / 觸控</span></div>
+        <span class="play">開始玩 →</span>
+      </div>
+    </a>
+    <a class="card" href="hand-zombie/" style="--c: var(--red)">
+      <div class="art"><span class="no">04</span>🧟</div>
+      <div class="body">
+        <h3>手槍殭屍</h3>
+        <div class="desc">比出手槍，翹拇指上膛、壓拇指開槍，張開手掌換彈匣。爆頭三倍傷害，一波比一波多。</div>
+        <div class="tags"><span class="hot">單人 / 雙人合作</span><span>鏡頭</span><span>滑鼠</span></div>
+        <span class="play">開始玩 →</span>
+      </div>
+    </a>
+    <a class="card" href="hand-quiz/" style="--c: var(--amber)">
+      <div class="art"><span class="no">05</span>🧠</div>
+      <div class="body">
+        <h3>手指搶答王</h3>
+        <div class="desc">比 1～4 根手指搶答選擇題。題庫有電子工程、金曲猜歌，也能放自己的音樂檔來猜歌。</div>
+        <div class="tags"><span class="hot">雙人搶答</span><span>鏡頭</span><span>鍵盤 / 觸控</span></div>
+        <span class="play">開始玩 →</span>
+      </div>
+    </a>
   </div>
 
-<script type="module">
-// ===== CDN 版本（沿用 hand-gesture.html，2026-11 實測可連）=====
-const MP_VER    = "1.2.3";
-const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
-const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+  <h2>工具</h2>
+  <div class="grid">
+    <a class="card tool" href="hand-gesture.html" style="--c: var(--mag)">
+      <div class="art"><span class="no">LAB</span>✨</div>
+      <div class="body">
+        <h3>手勢追蹤實驗室</h3>
+        <div class="desc">看鏡頭即時抓到的手部骨架，測試各種手勢的辨識效果。</div>
+        <div class="tags"><span>鏡頭</span><span>展示</span></div>
+        <span class="play">打開 →</span>
+      </div>
+    </a>
+  </div>
 
-// ===== 遊戲參數 =====
-const MAX_LIVES   = 3;
-const SLICE_SPEED = 0.3;    // 刀速門檻：每秒移動「畫面短邊」的幾倍才算揮刀（原 0.7 太難切，2026-11-30 調到 0.3）
-const HIT_PAD     = 1.25;   // 命中半徑放寬倍數（原 1.05）
-const PK_SECONDS  = 60;     // 雙人 PK 一局秒數
-const TRAIL_MS    = 130;    // 刀光殘影長度
-const COMBO_MS    = 320;    // 連切判定間隔
-const HAND_LOST_MS = 1200;  // 鏡頭模式下手消失多久自動暫停
-
-// ===== DOM =====
-const $ = (id) => document.getElementById(id);
-const video = $("video"), cv = $("game"), ctx = cv.getContext("2d");
-const overlay = $("overlay"), startBtn = $("startBtn"), mouseBtn = $("mouseBtn"), errBox = $("error");
-const scoreEl = $("score"), bestEl = $("best"), livesEl = $("lives"), scoreBox = $("scoreBox");
-const pkHud = $("pkHud"), pk1El = $("pk1"), pk2El = $("pk2"), pkTimerEl = $("pkTimer");
-const SIDE_COLOR = ["#ffffff", "#00e5ff", "#ff3df2"];   // 0 單人、1 玩家 1、2 玩家 2
-const IS_TOUCH = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
-const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-if (IS_TOUCH) document.body.classList.add("touch");
-// 手機打開下載的檔案（content:// 或 file://）時，瀏覽器沒有可授權的網址，鏡頭一律被拒
-const LOCAL_FILE_ON_MOBILE = IS_MOBILE && !/^https?:$/.test(location.protocol);
-const MOBILE_FILE_MSG = "手機直接打開下載的檔案（網址是 content:// 或 file:// 開頭）時，Chrome 不會給網頁鏡頭權限，所以一律顯示被拒絕。"
-  + "請改用 https:// 開頭的網址開啟這個遊戲；或按下方「不開鏡頭，改用手指滑螢幕玩」。";
-const modeText = $("modeText"), statusText = $("statusText");
-const banner = $("banner"), bannerTitle = $("bannerTitle"), bannerBig = $("bannerBig"), bannerSub = $("bannerSub");
-
-// ===== 尺寸 =====
-let W = innerWidth, H = innerHeight, DPR = Math.min(devicePixelRatio || 1, 2), K = 1, G = 1000;
-function resize() {
-  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
-  cv.width = W * DPR; cv.height = H * DPR;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  K = Math.max(0.65, Math.min(1.35, Math.min(W, H) / 800));
-  G = H * 1.3;
-}
-addEventListener("resize", resize);
-resize();
-
-// ===== 音效（WebAudio 合成，不需外部檔案）=====
-let actx = null, muted = false;
-function audio() {
-  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { actx = null; } }
-  if (actx && actx.state === "suspended") actx.resume();
-  return actx;
-}
-function noise(dur, freq, q, gain, type = "bandpass") {
-  const a = audio(); if (!a || muted) return;
-  const len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
-  const src = a.createBufferSource(); src.buffer = buf;
-  const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-  const g = a.createGain(); g.gain.value = gain;
-  src.connect(f).connect(g).connect(a.destination); src.start();
-}
-function tone(freq, dur, type = "sine", gain = 0.12, slide = 0) {
-  const a = audio(); if (!a || muted) return;
-  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t);
-  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
-  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur);
-}
-const sfx = {
-  swoosh: () => noise(0.13, 2600, 0.7, 0.22),
-  slice:  () => { noise(0.2, 850, 1.1, 0.55); tone(540, 0.09, "triangle", 0.07, 1.7); },
-  bomb:   () => { noise(0.7, 150, 0.6, 1.4, "lowpass"); tone(95, 0.55, "sawtooth", 0.22, 0.35); },
-  miss:   () => tone(320, 0.28, "square", 0.07, 0.5),
-  combo:  () => [0, 1, 2].forEach((i) => setTimeout(() => tone(660 * Math.pow(1.26, i), 0.13, "triangle", 0.1), i * 70)),
-  start:  () => { tone(440, 0.12, "triangle", 0.1); setTimeout(() => tone(660, 0.2, "triangle", 0.1), 100); },
-  over:   () => [0, 1, 2].forEach((i) => setTimeout(() => tone(440 / Math.pow(1.2, i), 0.25, "triangle", 0.1), i * 140)),
-};
-
-// ===== 水果種類（emoji 繪製，切面與果汁顏色自訂）=====
-const FRUITS = [
-  { e: "🍉", juice: "#ff3b5c", flesh: "#ff7a8f", r: 60 },
-  { e: "🍊", juice: "#ff9f1a", flesh: "#ffc069", r: 46 },
-  { e: "🍎", juice: "#f6e7a8", flesh: "#fff4cc", r: 46 },
-  { e: "🍋", juice: "#ffe14d", flesh: "#fff29a", r: 42 },
-  { e: "🍇", juice: "#a35cff", flesh: "#d2b0ff", r: 46 },
-  { e: "🍑", juice: "#ffb08a", flesh: "#ffd3b8", r: 44 },
-  { e: "🍍", juice: "#ffd23f", flesh: "#fff08a", r: 54 },
-  { e: "🥝", juice: "#8bd442", flesh: "#c6f08a", r: 40 },
-  { e: "🍓", juice: "#ff2e4d", flesh: "#ff8fa0", r: 38 },
-  { e: "🥥", juice: "#f5f5f5", flesh: "#ffffff", r: 46 },
-];
-const BOMB = { e: "💣", juice: "#ffb347", flesh: "#555", r: 46, bomb: true };
-
-// 每種 emoji 預先畫到離屏 canvas，之後只做縮放貼圖
-const SPRITE_R = 100;
-const sprites = new Map();
-function sprite(t) {
-  let s = sprites.get(t.e);
-  if (s) return s;
-  const size = Math.ceil(SPRITE_R * 2.4);
-  s = document.createElement("canvas"); s.width = s.height = size;
-  const c = s.getContext("2d");
-  c.font = `${SPRITE_R * 2}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
-  c.textAlign = "center"; c.textBaseline = "alphabetic";
-  const m = c.measureText(t.e);
-  const asc = m.actualBoundingBoxAscent || SPRITE_R, desc = m.actualBoundingBoxDescent || 0;
-  c.fillText(t.e, size / 2, size / 2 + (asc - desc) / 2);
-  sprites.set(t.e, s);
-  return s;
-}
-
-// ===== 遊戲狀態 =====
-let state = "boot";            // boot | menu | play | over
-let mode = null;               // camera | mouse
-let game = "solo";             // solo | pk
-let score = 0, best = 0, lives = MAX_LIVES, elapsed = 0, spawnT = 0, level = 0;
-let pkScore = [0, 0], pkTime = PK_SECONDS;
-let fruits = [], halves = [], drops = [], splats = [], popups = [], pending = [];
-let flash = 0, shake = 0, menuArmAt = 0;
-const blades = new Map();
-let lastHandSeen = 0, handCount = 0, lastLandmarks = null, detFps = 0;
-
-try { best = parseInt(localStorage.getItem("handNinjaBest") || "0", 10) || 0; } catch { best = 0; }
-bestEl.textContent = `最佳 ${best}`;
-
-function setBanner(title, big, sub) {
-  if (!title) { banner.classList.add("hidden"); return; }
-  bannerTitle.textContent = title; bannerBig.textContent = big || ""; bannerSub.textContent = sub || "";
-  banner.classList.remove("hidden");
-}
-function updateHud() {
-  const pk = game === "pk" && state !== "menu";
-  scoreBox.classList.toggle("hidden-hud", pk);
-  livesEl.classList.toggle("hidden-hud", pk);
-  pkHud.classList.toggle("show", pk);
-  scoreEl.textContent = score;
-  bestEl.textContent = `最佳 ${best}`;
-  [...livesEl.children].forEach((el, i) => el.classList.toggle("lost", i >= lives));
-  pk1El.textContent = pkScore[0]; pk2El.textContent = pkScore[1];
-  const sec = Math.max(0, Math.ceil(pkTime));
-  pkTimerEl.textContent = sec;
-  pkTimerEl.classList.toggle("hurry", state === "play" && sec <= 10);
-}
-function addScore(side, n) {
-  if (game === "pk") pkScore[side - 1] = Math.max(0, pkScore[side - 1] + n);
-  else score = Math.max(0, score + n);
-  updateHud();
-}
-function popup(text, x, y, color = "#fff", size = 26) {
-  popups.push({ text, x, y, color, size: size * K, life: 1 });
-}
-
-// ===== 生成 =====
-// side：0 單人（全螢幕）、1 左半邊、2 右半邊。PK 時用同一組參數 u 在兩邊鏡像生成，雙方拿到一模一樣的球路
-function spawnFruit(bomb = false, side = 0, u = null) {
-  u = u || { t: bomb ? BOMB : FRUITS[Math.floor(Math.random() * FRUITS.length)],
-    a: Math.random(), b: Math.random(), c: Math.random(), rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 4 };
-  const t = u.t, r = t.r * K, span = side ? W / 2 : W;
-  let x0 = span * (0.15 + u.a * 0.7), tx = span * (0.2 + u.c * 0.6);
-  if (side === 2) { x0 = W - x0; tx = W - tx; }
-  const y0 = H + r, apexY = H * (0.1 + u.b * 0.35);
-  const vy = -Math.sqrt(2 * G * (y0 - apexY));
-  const T = -vy / G;
-  const m = side === 2 ? -1 : 1;
-  fruits.push({ t, side, x: x0, y: y0, vx: (tx - x0) / (2 * T), vy, r, rot: u.rot * m, vr: u.vr * m });
-  return u;
-}
-function spawnMenuFruits() {
-  fruits = fruits.filter((f) => !f.menu);
-  const y = H * 0.62, gap = W < 600 ? 0.23 : 0.18;   // 手機直向畫面窄，兩顆選項拉開一點
-  fruits.push({ t: FRUITS[0], menu: true, pick: "solo", label: "單人模式", x: W * (0.5 - gap), baseY: y, y, r: FRUITS[0].r * K * 1.3, rot: 0, vr: 0, vx: 0, vy: 0, side: 0 });
-  fruits.push({ t: FRUITS[1], menu: true, pick: "pk", label: "雙人 PK", x: W * (0.5 + gap), baseY: y, y, r: FRUITS[1].r * K * 1.6, rot: 0, vr: 0, vx: 0, vy: 0, side: 0 });
-  menuArmAt = performance.now() + 500;   // 剛出現的 0.5 秒內不吃刀，避免誤觸
-}
-
-// ===== 流程 =====
-function showMenu() {
-  state = "menu";
-  setBanner("手刀切水果", "選擇模式", mode === "camera" ? "用食指揮刀切開水果選模式：西瓜是單人，橘子是雙人 PK"
-    : IS_TOUCH ? "用手指快速劃過水果選模式：西瓜是單人，橘子是雙人 PK" : "按住滑鼠快速劃過水果選模式：西瓜是單人，橘子是雙人 PK");
-  spawnMenuFruits();
-  updateHud();
-}
-async function setHands(n) {
-  try { if (landmarker) await landmarker.setOptions({ numHands: n }); } catch (e) { console.warn("setOptions 失敗", e); }
-}
-function startGame(pick = "solo") {
-  game = pick;
-  state = "play";
-  score = 0; lives = MAX_LIVES; elapsed = 0; spawnT = 0.8; level = 0; pending = [];
-  pkScore = [0, 0]; pkTime = PK_SECONDS;
-  blades.clear();
-  fruits = fruits.filter((f) => !f.menu);
-  setHands(game === "pk" ? 4 : 2);                 // PK 兩人各兩隻手
-  setBanner(null);
-  updateHud();
-  sfx.start();
-}
-function gameOver() {
-  state = "over";
-  pending = [];
-  const isBest = score > best;
-  if (isBest) { best = score; try { localStorage.setItem("handNinjaBest", String(best)); } catch {} }
-  updateHud();
-  sfx.over();
-  setBanner("遊戲結束", `分數 ${score}${isBest ? "　新紀錄！" : ""}`, "切西瓜再玩單人，切橘子改玩雙人 PK");
-  setTimeout(() => { if (state === "over") spawnMenuFruits(); }, 1000);
-}
-function endPk() {
-  state = "over";
-  pending = []; pkTime = 0;
-  updateHud();
-  sfx.over();
-  const [a, b] = pkScore;
-  const title = a === b ? "平手！" : a > b ? "玩家 1 獲勝！" : "玩家 2 獲勝！";
-  setBanner(title, `玩家 1　${a} ： ${b}　玩家 2`, "切橘子再來一場 PK，切西瓜改玩單人");
-  setTimeout(() => { if (state === "over") spawnMenuFruits(); }, 1000);
-}
-function loseLife(x, y, text) {
-  if (state !== "play" || game === "pk") return;
-  lives--;
-  popup(text, x, y, "#ff4d6d", 30);
-  updateHud();
-  if (lives <= 0) gameOver();
-}
-
-// ===== 切割 =====
-function segHitsCircle(ax, ay, bx, by, cx, cy, r) {
-  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-  let t = l2 ? ((cx - ax) * dx + (cy - ay) * dy) / l2 : 0;
-  t = Math.max(0, Math.min(1, t));
-  const px = ax + t * dx - cx, py = ay + t * dy - cy;
-  return px * px + py * py <= r * r;
-}
-function burst(x, y, color, n, spMin, spMax, rMin, rMax) {
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2, sp = (spMin + Math.random() * (spMax - spMin)) * K;
-    drops.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120 * K,
-      r: (rMin + Math.random() * (rMax - rMin)) * K, color, life: 1, decay: 0.9 + Math.random() * 0.8 });
-  }
-}
-function sliceFruit(f, ang, now, b) {
-  const idx = fruits.indexOf(f);
-  if (idx < 0) return;
-  fruits.splice(idx, 1);
-
-  if (f.t.bomb) {
-    flash = 1; shake = 0.4; sfx.bomb();
-    burst(f.x, f.y, "#ffb347", 40, 200, 700, 3, 9);
-    burst(f.x, f.y, "#777", 25, 100, 400, 4, 10);
-    if (state === "play") {
-      if (game === "pk") { addScore(f.side, -5); popup("炸彈！-5", f.x, f.y, SIDE_COLOR[f.side], 30); }
-      else { addScore(0, -5); loseLife(f.x, f.y, "炸彈！-1 ❤"); }
-    }
-    return;
-  }
-
-  // 一顆變兩半，沿切線法線方向分開
-  const nx = -Math.sin(ang), ny = Math.cos(ang), sep = 130 * K;
-  for (const side of [1, -1]) {
-    halves.push({ t: f.t, r: f.r, x: f.x + nx * side * 3, y: f.y + ny * side * 3,
-      vx: f.vx * 0.5 + nx * side * sep + Math.cos(ang) * 60 * K,
-      vy: Math.min(f.vy, 0) * 0.4 + ny * side * sep - 80 * K,
-      rot: f.rot, vr: f.vr + side * 3.5, cut: ang - f.rot, side });
-  }
-  burst(f.x, f.y, f.t.juice, 22, 120, 520, 2, 6);
-  const blobs = Array.from({ length: 8 }, () => ({ dx: (Math.random() - 0.5) * f.r * 2, dy: (Math.random() - 0.5) * f.r * 2, r: f.r * (0.2 + Math.random() * 0.45) }));
-  splats.push({ x: f.x, y: f.y, r: f.r, color: f.t.juice, a: 0.5, blobs });
-  sfx.slice();
-
-  if (f.menu) {
-    if (state === "menu" || state === "over") {
-      for (const o of fruits.filter((x) => x.menu)) burst(o.x, o.y, o.t.juice, 10, 80, 300, 2, 5);
-      fruits = fruits.filter((x) => !x.menu);       // 另一顆選項一起消失，避免一刀切到兩個模式
-      const pick = f.pick || "solo";
-      setTimeout(() => startGame(pick), 350);
-    }
-    return;
-  }
-  if (state === "play") {
-    addScore(f.side, 1);
-    popup("+1", f.x, f.y - f.r, SIDE_COLOR[f.side], 22);
-    if (b) {
-      b.combo = now - b.lastSlice <= COMBO_MS ? b.combo + 1 : 1;
-      b.lastSlice = now; b.comboX = f.x; b.comboY = f.y; b.comboSide = f.side;
-    }
-  }
-}
-
-// ===== 刀（每隻手的食指尖或滑鼠各一把）=====
-function feedBlade(key, x, y, now) {
-  let b = blades.get(key);
-  if (!b) { b = { pts: [], sx: x, sy: y, last: null, combo: 0, lastSlice: 0, lastSwoosh: 0, seen: now, speed: 0 }; blades.set(key, b); }
-  if (now - b.seen > 200) { b.pts.length = 0; b.last = null; b.sx = x; b.sy = y; }   // 中斷太久就不連線
-  b.seen = now;
-  const a = key === "mouse" ? 1 : 0.72;                                              // 鏡頭模式做一點平滑去抖
-  b.sx += (x - b.sx) * a; b.sy += (y - b.sy) * a;
-  const p = { x: b.sx, y: b.sy, t: now };
-  b.side = game === "pk" && state !== "menu" ? (p.x < W / 2 ? 1 : 2) : 0;          // PK：刀在哪半邊就是哪位玩家
-
-  if (b.last) {
-    const dx = p.x - b.last.x, dy = p.y - b.last.y, dist = Math.hypot(dx, dy);
-    const dts = Math.max(8, p.t - b.last.t) / 1000;
-    b.speed = dist / dts;
-    if (dist > Math.min(W, H) * 0.6) {
-      b.pts.length = 0;                                                               // 偵測跳點，不算一刀
-    } else if (b.speed > SLICE_SPEED * Math.min(W, H) && state !== "boot") {
-      if (now - b.lastSwoosh > 220) { sfx.swoosh(); b.lastSwoosh = now; }
-      const ang = Math.atan2(dy, dx);
-      for (const f of [...fruits]) {
-        if (f.menu && now < menuArmAt) continue;
-        if (game === "pk" && !f.menu && f.side !== b.side) continue;              // PK：只能切自己那半邊
-        if (segHitsCircle(b.last.x, b.last.y, p.x, p.y, f.x, f.y, f.r * HIT_PAD)) sliceFruit(f, ang, now, b);
-      }
-    }
-  }
-  b.pts.push(p); b.last = p;
-}
-
-// ===== 更新 =====
-function update(dt, now) {
-  const paused = state === "play" && mode === "camera" && now - lastHandSeen > HAND_LOST_MS;
-  if (paused) return true;
-
-  if (state === "play") {
-    elapsed += dt; level = elapsed / (game === "pk" ? 15 : 20);
-    if (game === "pk") {
-      const before = Math.ceil(pkTime);
-      pkTime -= dt;
-      if (Math.ceil(pkTime) !== before) { updateHud(); if (pkTime > 0 && pkTime <= 5) tone(880, 0.08, "square", 0.06); }
-      if (pkTime <= 0) { endPk(); return false; }
-    }
-    spawnT -= dt;
-    if (spawnT <= 0) {
-      const n = 1 + Math.floor(Math.random() * Math.min(5, 1 + level * 1.3));
-      for (let i = 0; i < n; i++) {
-        const bomb = elapsed > 8 && Math.random() < Math.min(0.22, 0.05 + level * 0.04);
-        pending.push({ at: elapsed + i * (0.12 + Math.random() * 0.2), bomb });
-      }
-      spawnT = Math.max(0.9, 2.3 - level * 0.25) + n * 0.15;
-    }
-    pending = pending.filter((p) => {
-      if (p.at > elapsed) return true;
-      if (game === "pk") { const u = spawnFruit(p.bomb, 1); spawnFruit(p.bomb, 2, u); }
-      else spawnFruit(p.bomb);
-      return false;
-    });
-  }
-
-  for (let i = fruits.length - 1; i >= 0; i--) {
-    const f = fruits[i];
-    if (f.menu) { f.y = f.baseY + Math.sin(now / 480) * 10 * K; f.rot = Math.sin(now / 700) * 0.18; continue; }
-    f.vy += G * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.vr * dt;
-    if (f.t.bomb && Math.random() < 0.6) {
-      const fx = f.x + Math.cos(f.rot - 0.9) * f.r * 0.75, fy = f.y + Math.sin(f.rot - 0.9) * f.r * 0.75;
-      drops.push({ x: fx, y: fy, vx: (Math.random() - 0.5) * 80, vy: -Math.random() * 120, r: 2 * K, color: "#ffd36b", life: 0.6, decay: 2.5 });
-    }
-    if (f.vy > 0 && f.y > H + f.r + 10) {
-      fruits.splice(i, 1);
-      if (!f.t.bomb && game !== "pk") { sfx.miss(); loseLife(Math.max(40, Math.min(W - 40, f.x)), H - 60 * K, "漏接 -1 ❤"); }
-    }
-  }
-  for (let i = halves.length - 1; i >= 0; i--) {
-    const h = halves[i];
-    h.vy += G * dt; h.x += h.vx * dt; h.y += h.vy * dt; h.rot += h.vr * dt;
-    if (h.y > H + h.r * 2) halves.splice(i, 1);
-  }
-  for (let i = drops.length - 1; i >= 0; i--) {
-    const d = drops[i];
-    d.vy += G * 0.6 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= d.decay * dt;
-    if (d.life <= 0) drops.splice(i, 1);
-  }
-  for (let i = splats.length - 1; i >= 0; i--) { splats[i].a -= dt * 0.18; if (splats[i].a <= 0) splats.splice(i, 1); }
-  for (let i = popups.length - 1; i >= 0; i--) { const p = popups[i]; p.y -= 40 * K * dt; p.life -= dt * 0.9; if (p.life <= 0) popups.splice(i, 1); }
-
-  // 連切結算
-  for (const b of blades.values()) {
-    if (b.combo > 0 && now - b.lastSlice > COMBO_MS) {
-      if (b.combo >= 3 && state === "play") {
-        addScore(b.comboSide || 0, b.combo); sfx.combo();
-        popup(`${b.combo} 連切！+${b.combo}`, b.comboX, b.comboY - 40 * K, b.comboSide ? SIDE_COLOR[b.comboSide] : "#ffc24a", 38);
-      }
-      b.combo = 0;
-    }
-  }
-  flash = Math.max(0, flash - dt * 2.5);
-  shake = Math.max(0, shake - dt);
-  return false;
-}
-
-// ===== 繪製 =====
-function drawSprite(t, x, y, r, rot) {
-  const s = sprite(t), size = r * 2.4;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
-  ctx.drawImage(s, -size / 2, -size / 2, size, size);
-  ctx.restore();
-}
-function drawHalf(h) {
-  const s = sprite(h.t), size = h.r * 2.4;
-  ctx.save();
-  ctx.translate(h.x, h.y); ctx.rotate(h.rot + h.cut);
-  ctx.beginPath();
-  ctx.rect(-size, h.side > 0 ? 0 : -size, size * 2, size);
-  ctx.clip();
-  ctx.save(); ctx.rotate(-h.cut); ctx.drawImage(s, -size / 2, -size / 2, size, size); ctx.restore();
-  ctx.strokeStyle = h.t.flesh; ctx.lineWidth = h.r * 0.22; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(-h.r * 0.82, 0); ctx.lineTo(h.r * 0.82, 0); ctx.stroke();
-  ctx.restore();
-}
-function drawBlade(b, now) {
-  const pts = b.pts.filter((p) => now - p.t < TRAIL_MS);
-  b.pts = pts;
-  if (pts.length >= 2) {
-    ctx.save();
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    const glow = b.side === 2 ? "#ff3df2" : "#00e5ff";
-    const outer = b.side === 2 ? "rgba(255,61,242,0.35)" : "rgba(0,229,255,0.35)";
-    for (const [w, color, blur] of [[16, outer, 24], [7, "rgba(255,255,255,0.95)", 12]]) {
-      ctx.shadowColor = glow; ctx.shadowBlur = blur; ctx.strokeStyle = color;
-      for (let i = 1; i < pts.length; i++) {
-        const k = i / (pts.length - 1);
-        ctx.lineWidth = Math.max(1, w * K * k);
-        ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y); ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-  if (now - b.seen < 300) {
-    ctx.save();
-    ctx.fillStyle = "#fff"; ctx.shadowColor = b.side === 2 ? "#ff3df2" : "#00e5ff"; ctx.shadowBlur = 18;
-    ctx.beginPath(); ctx.arc(b.sx, b.sy, 7 * K, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-}
-function drawSkeleton(now) {
-  if (!lastLandmarks || now - lastHandSeen > 300 || !mp) return;
-  ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 2; ctx.lineCap = "round";
-  for (const lm of lastLandmarks) {
-    const pts = lm.map(toScreen);
-    ctx.beginPath();
-    for (const { start, end } of mp.HandLandmarker.HAND_CONNECTIONS) { ctx.moveTo(pts[start].x, pts[start].y); ctx.lineTo(pts[end].x, pts[end].y); }
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-function render(now, paused) {
-  ctx.save();
-  ctx.clearRect(0, 0, W, H);
-  if (shake > 0) ctx.translate((Math.random() - 0.5) * 24 * shake, (Math.random() - 0.5) * 24 * shake);
-
-  for (const s of splats) {
-    ctx.globalAlpha = Math.max(0, s.a); ctx.fillStyle = s.color;
-    for (const bl of s.blobs) { ctx.beginPath(); ctx.arc(s.x + bl.dx, s.y + bl.dy, bl.r, 0, Math.PI * 2); ctx.fill(); }
-  }
-  ctx.globalAlpha = 1;
-  if (game === "pk" && state !== "menu") {
-    ctx.save();
-    const grad = ctx.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0, "rgba(0,229,255,0.07)"); grad.addColorStop(0.5, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(255,61,242,0.07)");
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = "rgba(255,194,74,0.5)"; ctx.lineWidth = 2; ctx.setLineDash([14, 12]);
-    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = `800 ${20 * K}px "Microsoft JhengHei", sans-serif`; ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(0,229,255,0.55)"; ctx.fillText("玩家 1", W * 0.25, H - 95 * K);
-    ctx.fillStyle = "rgba(255,61,242,0.55)"; ctx.fillText("玩家 2", W * 0.75, H - 95 * K);
-    ctx.restore();
-  }
-  drawSkeleton(now);
-
-  for (const f of fruits) {
-    if (f.menu) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(255,194,74,0.55)"; ctx.lineWidth = 3; ctx.setLineDash([10, 10]);
-      ctx.lineDashOffset = -now / 40;
-      ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.45, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-      ctx.save();
-      ctx.font = `700 ${22 * K}px "Microsoft JhengHei", sans-serif`; ctx.textAlign = "center";
-      ctx.fillStyle = "#ffc24a"; ctx.shadowColor = "#000"; ctx.shadowBlur = 8;
-      ctx.fillText(f.label, f.x, f.y + f.r * 1.45 + 34 * K);
-      ctx.restore();
-    }
-    drawSprite(f.t, f.x, f.y, f.r, f.rot);
-  }
-  for (const h of halves) drawHalf(h);
-  for (const d of drops) {
-    ctx.globalAlpha = Math.max(0, Math.min(1, d.life)); ctx.fillStyle = d.color;
-    ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  for (const b of blades.values()) drawBlade(b, now);
-
-  for (const p of popups) {
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.5));
-    ctx.font = `800 ${p.size}px "Microsoft JhengHei", sans-serif`; ctx.textAlign = "center";
-    ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.strokeText(p.text, p.x, p.y);
-    ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y);
-    ctx.restore();
-  }
-  ctx.restore();
-
-  if (flash > 0) { ctx.fillStyle = `rgba(255,240,220,${flash * 0.8})`; ctx.fillRect(0, 0, W, H); }
-  if (paused) {
-    ctx.fillStyle = "rgba(5,2,8,0.55)"; ctx.fillRect(0, 0, W, H);
-    ctx.font = `800 ${34 * K}px "Microsoft JhengHei", sans-serif`; ctx.textAlign = "center";
-    ctx.fillStyle = "#ffc24a"; ctx.fillText("暫停中", W / 2, H / 2 - 10 * K);
-    ctx.font = `500 ${18 * K}px "Microsoft JhengHei", sans-serif`; ctx.fillStyle = "#fff3e0";
-    ctx.fillText("找不到手，把手舉到鏡頭前就會繼續", W / 2, H / 2 + 28 * K);
-  }
-}
-
-// ===== 手部偵測 =====
-let mp = null, landmarker = null, lastVideoTime = -1;
-function toScreen(lm) {
-  const vw = video.videoWidth || W, vh = video.videoHeight || H;
-  const s = Math.max(W / vw, H / vh);
-  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
-  return { x: W - (lm.x * vw * s + ox), y: lm.y * vh * s + oy };   // 影像已鏡像，x 要翻回來
-}
-let detN = 0, detT = performance.now();
-function detect(now) {
-  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
-  lastVideoTime = video.currentTime;
-  let res;
-  try { res = landmarker.detectForVideo(video, now); } catch (e) { console.error(e); return; }
-  detN++;
-  handCount = res?.landmarks?.length || 0;
-  if (!handCount) return;
-  lastHandSeen = now;
-  lastLandmarks = res.landmarks;
-  const used = new Set();
-  res.landmarks.forEach((lm, i) => {
-    const tip = toScreen(lm[8]);                                       // 8 = 食指指尖
-    let key = res.handedness?.[i]?.[0]?.categoryName || res.handednesses?.[i]?.[0]?.categoryName || `h${i}`;
-    if (game === "pk") key = (tip.x < W / 2 ? "P1-" : "P2-") + key;    // PK 兩人可能都是右手，加上左右區分
-    if (used.has(key)) key += i;
-    used.add(key);
-    feedBlade(key, tip.x, tip.y, now);
-  });
-}
-
-// ===== 主迴圈 =====
-let running = false, prevT = performance.now();
-function loop() {
-  if (!running) return;
-  requestAnimationFrame(loop);
-  const now = performance.now();
-  const dt = Math.min((now - prevT) / 1000, 0.05); prevT = now;
-  if (mode === "camera") detect(now);
-  for (const [k, b] of blades) if (now - b.seen > 1500 && !b.pts.length) blades.delete(k);
-  const paused = update(dt, now);
-  render(now, paused);
-
-  if (now - detT > 500) {
-    detFps = Math.round(detN * 1000 / (now - detT)); detN = 0; detT = now;
-    if (mode === "camera") {
-      modeText.textContent = "鏡頭模式";
-      statusText.textContent = handCount ? `偵測到 ${handCount} 隻手｜偵測 ${detFps} FPS` : `請把手舉到鏡頭前｜偵測 ${detFps} FPS`;
-    }
-  }
-}
-function run() { if (!running) { running = true; prevT = performance.now(); loop(); } }
-
-// ===== 啟動 =====
-function showError(title, msg) {
-  errBox.innerHTML = `<strong>${title}</strong>${msg}`;
-  errBox.classList.add("show");
-  overlay.classList.remove("hidden"); document.body.classList.add("booting");
-  startBtn.disabled = false; startBtn.textContent = "重新嘗試";
-}
-async function loadLibs() {
-  if (!mp) {
-    startBtn.textContent = "載入手勢函式庫…";
-    try { mp = await import(MP_URL); }
-    catch (e) { throw { title: "無法載入 MediaPipe 函式庫", msg: "請確認網路連線，或公司防火牆未封鎖 cdn.jsdelivr.net。", e }; }
-  }
-  if (!landmarker) {
-    startBtn.textContent = "下載手部模型…";
-    let fileset;
-    try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); }
-    catch (e) { throw { title: "WASM 執行環境載入失敗", msg: "瀏覽器可能不支援 WebAssembly，請改用最新版 Chrome 或 Edge。", e }; }
-    const opts = (delegate) => ({
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
-      runningMode: "VIDEO", numHands: 2,
-      minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5,
-    });
-    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
-    catch (eGpu) {
-      console.warn("GPU delegate 失敗，改用 CPU", eGpu);
-      try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
-      catch (e) { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 取得模型檔，請檢查網路。", e }; }
-    }
-  }
-}
-async function startCamera() {
-  if (LOCAL_FILE_ON_MOBILE) throw { title: "手機要用網址開啟才能用鏡頭", msg: MOBILE_FILE_MSG };
-  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-    throw { title: "此環境無法使用鏡頭", msg: IS_MOBILE
-      ? "手機瀏覽器只允許 https:// 網址使用鏡頭，http:// 開頭的網址不行。"
-      : "瀏覽器只允許在 HTTPS、localhost 或本機檔案中存取鏡頭。請直接用 Chrome 或 Edge 開啟這個 HTML 檔。" };
-  }
-  startBtn.textContent = "等待鏡頭授權…";
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (e) {
-    const map = {
-      NotAllowedError: ["已拒絕鏡頭權限", IS_MOBILE
-        ? "請點網址列左側的圖示，進「權限」把「相機」改為「允許」，再按「重新嘗試」。如果還是不行，到手機「設定 > 應用程式 > Chrome > 權限」確認相機是允許的。"
-        : "請點網址列左側的鏡頭圖示，把「攝影機」改為「允許」，再按「重新嘗試」。"],
-      SecurityError: ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭存取。"],
-      NotFoundError: ["找不到鏡頭", "沒有偵測到可用的攝影機，可以先改用滑鼠玩。"],
-      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
-      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
-      AbortError: ["鏡頭啟動中斷", "請重新嘗試。"],
-    };
-    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
-    throw { title, msg, e };
-  }
-  video.srcObject = stream;
-  await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
-  await video.play();
-  stream.getVideoTracks()[0].addEventListener("ended", () => showError("鏡頭已中斷", "攝影機連線已結束，請按「重新嘗試」。"));
-}
-
-startBtn.addEventListener("click", async () => {
-  audio();
-  startBtn.disabled = true;
-  errBox.classList.remove("show");
-  try {
-    await startCamera();
-    await loadLibs();
-    mode = "camera";
-    video.classList.add("on");
-    overlay.classList.add("hidden"); document.body.classList.remove("booting");
-    lastHandSeen = performance.now();
-    showMenu();
-    run();
-  } catch (err) {
-    console.error(err.e || err);
-    showError(err.title || "發生未預期的錯誤", err.msg || String(err));
-  }
-});
-mouseBtn.addEventListener("click", () => {
-  audio();
-  mode = "mouse";
-  overlay.classList.add("hidden"); document.body.classList.remove("booting");
-  modeText.textContent = IS_TOUCH ? "觸控模式" : "滑鼠模式";
-  statusText.textContent = IS_TOUCH ? "用手指在螢幕上快速劃過水果" : "按住滑鼠快速劃過水果";
-  showMenu();
-  run();
-});
-// 手機用下載檔開啟時，一進來就先說明，不必等按了按鈕才知道
-if (LOCAL_FILE_ON_MOBILE) {
-  errBox.innerHTML = `<strong>這樣開啟無法使用鏡頭</strong>${MOBILE_FILE_MSG}`;
-  errBox.classList.add("show");
-}
-
-// 滑鼠／觸控當刀
-let pointerDown = false;
-cv.addEventListener("pointerdown", (e) => { pointerDown = true; audio(); feedBlade("mouse", e.clientX, e.clientY, performance.now()); });
-addEventListener("pointerup", () => { pointerDown = false; });
-addEventListener("pointercancel", () => { pointerDown = false; });
-cv.addEventListener("pointermove", (e) => { if (mode === "mouse" && pointerDown) feedBlade("mouse", e.clientX, e.clientY, performance.now()); });
-
-addEventListener("keydown", (e) => {
-  if (e.key === "c" || e.key === "C") video.classList.toggle("off");
-  if (e.key === "m" || e.key === "M") muted = !muted;
-  if (e.code === "Space" && (state === "menu" || state === "over")) { e.preventDefault(); startGame("solo"); }
-  if ((e.key === "p" || e.key === "P") && (state === "menu" || state === "over")) startGame("pk");
-});
-document.addEventListener("visibilitychange", () => { prevT = performance.now(); });
-
-// 測試用掛鉤
-window.__ninja = {
-  get state() { return state; }, get score() { return score; }, get lives() { return lives; },
-  get fruits() { return fruits; }, get halves() { return halves; },
-  get game() { return game; }, get pkScore() { return pkScore; },
-  set pkTime(v) { pkTime = v; },
-  spawnFruit, feedBlade, startGame,
-};
-</script>
+  <div class="tips">
+    <b>開始前</b>
+    <ul>
+      <li>第一次開鏡頭時，瀏覽器會詢問是否允許使用攝影機，請按「允許」。手部模型第一次載入約 10～30 秒。</li>
+      <li>鏡頭只能在 <b>localhost</b> 或 <b>HTTPS</b> 網址使用。直接點兩下開 HTML 檔，鏡頭會無法啟動。</li>
+      <li>雙人遊戲：兩人並排站，<b>畫面左邊是 P1、右邊是 P2</b>，離鏡頭稍遠一點，讓兩人的手都在畫面內。</li>
+      <li>影像只在這台電腦的瀏覽器裡處理，不會上傳。</li>
+    </ul>
+  </div>
+  <footer>用 MediaPipe Hand Landmarker 偵測手勢</footer>
+</div>
 </body>
 </html>

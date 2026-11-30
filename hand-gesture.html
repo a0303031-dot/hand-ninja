@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>手勢追蹤互動實驗室</title>
+<style>
+  :root {
+    --bg: #05070d;
+    --panel: rgba(10, 16, 28, 0.72);
+    --line: rgba(0, 229, 255, 0.28);
+    --cyan: #00e5ff;
+    --magenta: #ff3df2;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
+    --text: #d8e6ff;
+    --muted: #7b8bab;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; }
+
+  /* 背景格線 */
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,.05) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: radial-gradient(ellipse at center, #000 30%, transparent 80%); }
+
+  /* 鏡像層：影像 + 骨架 + 粒子都放在這裡，一起水平翻轉 */
+  #mirror { position: fixed; inset: 0; transform: scaleX(-1); z-index: 1; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    opacity: 0; transition: opacity .6s; filter: saturate(.85) brightness(.75) contrast(1.05); }
+  #video.on { opacity: 1; }
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* 3D 層（不翻轉，座標在 JS 內做鏡像換算） */
+  #three { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+
+  /* 掃描線 / 暗角 */
+  #vignette { position: fixed; inset: 0; z-index: 3; pointer-events: none;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px),
+      radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.7) 100%); }
+
+  /* HUD */
+  .hud { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 10px; }
+  #status { top: 16px; left: 16px; padding: 12px 16px 12px 14px; min-width: 220px; }
+  #status .label { font-size: 11px; letter-spacing: .18em; color: var(--muted); text-transform: uppercase; }
+  #status .row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  #status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted);
+    box-shadow: 0 0 10px currentColor; color: var(--muted); flex: none; }
+  #status .text { font-size: 20px; font-weight: 600; letter-spacing: .04em; }
+  #status .sub { margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #status[data-state="idle"]     .dot { background: var(--muted); color: var(--muted); }
+  #status[data-state="loading"]  .dot { background: var(--amber); color: var(--amber); animation: blink 1s infinite; }
+  #status[data-state="scanning"] .dot { background: var(--cyan); color: var(--cyan); animation: blink 1.4s infinite; }
+  #status[data-state="tracking"] .dot { background: var(--cyan); color: var(--cyan); }
+  #status[data-state="pinch"]    .dot { background: var(--magenta); color: var(--magenta); }
+  #status[data-state="open"]     .dot { background: var(--lime); color: var(--lime); }
+  #status[data-state="error"]    .dot { background: var(--red); color: var(--red); }
+  #status[data-state="pinch"] .text { color: var(--magenta); }
+  #status[data-state="open"]  .text { color: var(--lime); }
+  #status[data-state="error"] .text { color: var(--red); }
+  @keyframes blink { 50% { opacity: .25; } }
+
+  #legend { right: 16px; bottom: 16px; padding: 12px 14px; font-size: 12px; line-height: 1.8; color: var(--muted); max-width: 300px; }
+  #legend b { color: var(--text); font-weight: 600; }
+  #legend .k { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+
+  #fps { top: 16px; right: 16px; padding: 8px 12px; font-size: 12px; color: var(--muted);
+    font-variant-numeric: tabular-nums; display: none; }
+
+  /* 中央啟動面板 */
+  #overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; transition: opacity .4s; }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  .card { text-align: center; padding: 36px 40px; max-width: min(520px, calc(100vw - 32px)); }
+  .card h1 { font-size: 26px; font-weight: 600; letter-spacing: .08em; margin-bottom: 8px;
+    background: linear-gradient(90deg, var(--cyan), var(--magenta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.7; margin-bottom: 26px; }
+  #startBtn { position: relative; font: inherit; font-size: 17px; font-weight: 600; letter-spacing: .12em;
+    color: var(--cyan); background: rgba(0,229,255,.06); border: 1px solid var(--cyan); border-radius: 999px;
+    padding: 14px 40px; cursor: pointer; transition: all .2s;
+    box-shadow: 0 0 18px rgba(0,229,255,.35), inset 0 0 14px rgba(0,229,255,.15); }
+  #startBtn:hover:not(:disabled) { background: rgba(0,229,255,.16); box-shadow: 0 0 30px rgba(0,229,255,.6), inset 0 0 18px rgba(0,229,255,.25); }
+  #startBtn:disabled { opacity: .5; cursor: wait; }
+  #startBtn::after { content: ""; position: absolute; inset: -6px; border-radius: 999px; border: 1px solid rgba(0,229,255,.35);
+    animation: ring 2.2s ease-out infinite; }
+  @keyframes ring { from { transform: scale(.95); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+
+  #error { display: none; margin-top: 22px; text-align: left; font-size: 13px; line-height: 1.7;
+    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.08); color: #ffc2cd; border-radius: 8px; padding: 12px 14px; }
+  #error.show { display: block; }
+  #error strong { color: var(--red); display: block; margin-bottom: 4px; }
+
+  @media (max-width: 600px) {
+    #legend { left: 16px; right: 16px; max-width: none; }
+    #status { min-width: 0; }
+    #status .text { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+  <div id="mirror">
+    <video id="video" playsinline muted></video>
+    <canvas id="fx"></canvas>
+  </div>
+  <canvas id="three"></canvas>
+  <div id="vignette"></div>
+
+  <div id="status" class="hud" data-state="idle">
+    <div class="label">Gesture Status</div>
+    <div class="row"><span class="dot"></span><span class="text" id="stateText">待機中</span></div>
+    <div class="sub" id="stateSub">尚未開啟鏡頭</div>
+  </div>
+  <div id="fps" class="hud">-- FPS</div>
+  <div id="legend" class="hud">
+    <div><span class="k" style="background:var(--magenta)"></span><b>捏合</b>：食指＋拇指靠攏 → 噴發發光粒子；在幾何體附近捏合可拖曳它</div>
+    <div><span class="k" style="background:var(--lime)"></span><b>張開手掌</b>：五指張開 → 幾何體放大、粒子色相循環變換</div>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <a href="./" style="display:inline-block;margin-bottom:10px;font-size:13px;color:#8a97b6;text-decoration:none">← 遊戲首頁</a>
+      <h1>手勢追蹤互動實驗室</h1>
+      <p>使用 MediaPipe Hand Landmarker 即時偵測 21 個手部關鍵點。<br>影像只在本機瀏覽器內處理，不會上傳。</p>
+      <button id="startBtn">開啟鏡頭</button>
+      <div id="error"></div>
+    </div>
+  </div>
+
+<script type="module">
+// ===== CDN 版本（2026-11 npm 最新穩定版）=====
+const MP_VER    = "1.2.3";
+const THREE_VER = "0.187.0";
+const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const THREE_URL = `https://cdn.jsdelivr.net/npm/three@${THREE_VER}/build/three.module.js`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+// ===== 參數 =====
+const PINCH_ON  = 0.30;   // 捏合閾值（拇指尖-食指尖距離 / 手掌尺寸）
+const PINCH_OFF = 0.42;   // 放開閾值（遲滯，避免抖動）
+const GRAB_RADIUS_PX = 170;
+const MAX_PARTICLES = 1400;
+
+// ===== DOM =====
+const $ = (id) => document.getElementById(id);
+const video = $("video"), fx = $("fx"), ctx = fx.getContext("2d");
+const startBtn = $("startBtn"), overlay = $("overlay"), errBox = $("error");
+const statusEl = $("status"), stateText = $("stateText"), stateSub = $("stateSub"), fpsEl = $("fps");
+
+function setState(state, text, sub) {
+  statusEl.dataset.state = state;
+  stateText.textContent = text;
+  if (sub !== undefined) stateSub.textContent = sub;
+}
+function showError(title, msg) {
+  errBox.innerHTML = `<strong>${title}</strong>${msg}`;
+  errBox.classList.add("show");
+  overlay.classList.remove("hidden");
+  startBtn.disabled = false;
+  startBtn.textContent = "重新嘗試";
+  setState("error", "錯誤", title);
+}
+
+// ===== 全域狀態 =====
+let THREE, mp, landmarker, three = null;
+let W = innerWidth, H = innerHeight, DPR = Math.min(devicePixelRatio || 1, 2);
+let running = false, lastVideoTime = -1;
+const particles = [];
+const hands = new Map();            // 每隻手的捏合狀態（遲滯用）
+let baseHue = 190, hueShift = 0;    // 粒子色相
+let openAmount = 0;                 // 0~1，張開手掌的程度（平滑）
+let grabbing = null;                // 正在拖曳幾何體的手 index
+
+// ===== 尺寸 =====
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+  fx.width = W * DPR; fx.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (three) {
+    three.renderer.setSize(W, H, false);
+    three.camera.aspect = W / H;
+    three.camera.updateProjectionMatrix();
+  }
+}
+addEventListener("resize", resize);
+resize();
+
+// 將 MediaPipe 正規化座標轉成畫面像素（考慮 object-fit: cover 的裁切）
+// 回傳的是「未翻轉」座標系，畫在 #fx（已鏡像）上剛好對齊影像
+function toPx(lm) {
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh);
+  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: lm.x * vw * s + ox, y: lm.y * vh * s + oy };
+}
+// 轉成實際螢幕座標（鏡像後），給 3D 層使用
+const toScreen = (p) => ({ x: W - p.x, y: p.y });
+
+// ===== 3D 幾何體 =====
+function initThree() {
+  const renderer = new THREE.WebGLRenderer({ canvas: $("three"), alpha: true, antialias: true });
+  renderer.setPixelRatio(DPR);
+  renderer.setSize(W, H, false);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 100);
+  camera.position.set(0, 0, 8);
+
+  scene.add(new THREE.AmbientLight(0x406080, 1.2));
+  const l1 = new THREE.PointLight(0x00e5ff, 60, 30); l1.position.set(4, 3, 5); scene.add(l1);
+  const l2 = new THREE.PointLight(0xff3df2, 50, 30); l2.position.set(-4, -2, 4); scene.add(l2);
+
+  const group = new THREE.Group();
+  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const core = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: 0x0a1a2e, emissive: 0x00e5ff, emissiveIntensity: 0.25, metalness: 0.6, roughness: 0.25,
+    flatShading: true, transparent: true, opacity: 0.85 }));
+  const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(1.22, 1)),
+    new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.9 }));
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.02, 8, 120),
+    new THREE.MeshBasicMaterial({ color: 0xff3df2, transparent: true, opacity: 0.7 }));
+  halo.rotation.x = Math.PI / 2.4;
+  group.add(core, wire, halo);
+  scene.add(group);
+
+  three = { renderer, scene, camera, group, core, wire, halo,
+    target: new THREE.Vector3(0, 0, 0), scale: 1, ray: new THREE.Raycaster(),
+    plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0) };
+}
+
+// 螢幕座標 → z=0 平面上的世界座標
+function screenToWorld(sx, sy) {
+  const ndc = new THREE.Vector2((sx / W) * 2 - 1, -(sy / H) * 2 + 1);
+  three.ray.setFromCamera(ndc, three.camera);
+  const out = new THREE.Vector3();
+  three.ray.ray.intersectPlane(three.plane, out);
+  return out;
+}
+// 幾何體中心的螢幕座標
+function objectScreenPos() {
+  const v = three.group.position.clone().project(three.camera);
+  return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H };
+}
+
+// ===== 粒子（在 #fx 上以未翻轉座標繪製）=====
+function emit(x, y, n, hue) {
+  for (let i = 0; i < n && particles.length < MAX_PARTICLES; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 3.2;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.6,
+      life: 1, decay: 0.008 + Math.random() * 0.018, size: 1.5 + Math.random() * 3.5,
+      hue: hue + (Math.random() - 0.5) * 40 });
+  }
+}
+function drawParticles() {
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vx *= 0.97; p.vy = p.vy * 0.97 + 0.03; p.life -= p.decay;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    const r = p.size * (0.5 + p.life);
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 4);
+    g.addColorStop(0, `hsla(${p.hue},100%,75%,${p.life})`);
+    g.addColorStop(0.3, `hsla(${p.hue},100%,60%,${p.life * 0.5})`);
+    g.addColorStop(1, `hsla(${p.hue},100%,50%,0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r * 4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ===== 手部骨架 =====
+function drawHand(pts, color, pinchPt) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.shadowColor = color; ctx.shadowBlur = 12;
+  ctx.strokeStyle = color; ctx.lineWidth = 3;
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  for (const { start, end } of mp.HandLandmarker.HAND_CONNECTIONS) {
+    ctx.moveTo(pts[start].x, pts[start].y); ctx.lineTo(pts[end].x, pts[end].y);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  pts.forEach((p, i) => {
+    const tip = [4, 8, 12, 16, 20].includes(i);
+    ctx.fillStyle = tip ? "#ffffff" : color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, tip ? 5.5 : 3.8, 0, Math.PI * 2); ctx.fill();
+  });
+  if (pinchPt) {
+    ctx.strokeStyle = "#ff3df2"; ctx.shadowColor = "#ff3df2"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(pinchPt.x, pinchPt.y, 18 + Math.sin(performance.now() / 120) * 3, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ===== 手勢判斷 =====
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+function analyze(lm, idx) {
+  const palm = d2(lm[0], lm[9]) || 1e-6;                 // 手腕到中指根部 = 手掌尺寸
+  const pinchRatio = d2(lm[4], lm[8]) / palm;
+  const st = hands.get(idx) || { pinch: false };
+  st.pinch = st.pinch ? pinchRatio < PINCH_OFF : pinchRatio < PINCH_ON;
+  hands.set(idx, st);
+
+  // 四指伸直：指尖到手腕距離明顯大於 PIP 關節到手腕距離
+  const ext = [[8, 6], [12, 10], [16, 14], [20, 18]]
+    .map(([tip, pip]) => d2(lm[tip], lm[0]) > d2(lm[pip], lm[0]) * 1.15);
+  const thumbOut = d2(lm[4], lm[17]) / palm > 0.9;       // 拇指離開小指根部
+  const open = !st.pinch && ext.every(Boolean) && thumbOut;
+  return { pinch: st.pinch, open, pinchRatio };
+}
+
+// ===== 主迴圈 =====
+let fpsAcc = 0, fpsN = 0, fpsT = performance.now(), prevT = performance.now();
+function loop() {
+  if (!running) return;
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  const dt = Math.min((now - prevT) / 1000, 0.05); prevT = now;
+
+  // 拖尾效果：半透明清除
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  let result = null;
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { result = landmarker.detectForVideo(video, now); }
+    catch (e) { console.error(e); }
+    fpsN++;
+  }
+  if (result) loop.last = result;
+  const res = loop.last;
+
+  let anyPinch = false, anyOpen = false, count = 0, ratioText = "";
+  const pinchHands = [];
+
+  if (res && res.landmarks && res.landmarks.length) {
+    count = res.landmarks.length;
+    res.landmarks.forEach((lm, i) => {
+      const pts = lm.map(toPx);
+      const g = analyze(lm, i);
+      const pinchPt = g.pinch ? { x: (pts[4].x + pts[8].x) / 2, y: (pts[4].y + pts[8].y) / 2 } : null;
+      const color = g.pinch ? "#ff3df2" : g.open ? "#7cff6b" : "#00e5ff";
+      drawHand(pts, color, pinchPt);
+      if (g.pinch) { anyPinch = true; pinchHands.push({ i, pt: pinchPt }); }
+      if (g.open) anyOpen = true;
+      ratioText += `${i ? " / " : ""}捏合比 ${g.pinchRatio.toFixed(2)}`;
+    });
+  } else {
+    hands.clear();
+  }
+
+  // 張開手掌：粒子色相循環 + 幾何體放大
+  openAmount += ((anyOpen ? 1 : 0) - openAmount) * Math.min(1, dt * 6);
+  if (anyOpen) hueShift = (hueShift + dt * 140) % 360;
+  const hue = (baseHue + hueShift) % 360;
+
+  // 捏合：噴粒子 + 抓取 / 拖曳幾何體
+  if (three) {
+    if (grabbing !== null && !pinchHands.some((h) => h.i === grabbing)) grabbing = null;
+    if (grabbing === null) {
+      const o = objectScreenPos();
+      for (const h of pinchHands) {
+        const s = toScreen(h.pt);
+        if (Math.hypot(s.x - o.x, s.y - o.y) < GRAB_RADIUS_PX * three.scale) { grabbing = h.i; break; }
+      }
+    }
+    const grab = pinchHands.find((h) => h.i === grabbing);
+    if (grab) {
+      const s = toScreen(grab.pt);
+      three.target.copy(screenToWorld(s.x, s.y));
+    }
+  }
+  for (const h of pinchHands) emit(h.pt.x, h.pt.y, grabbing === h.i ? 3 : 7, hue);
+  drawParticles();
+
+  // 狀態文字
+  if (count === 0) setState("scanning", "偵測中", "請將手放入畫面");
+  else if (anyPinch) setState("pinch", grabbing !== null ? "捏合・拖曳中" : "捏合", `${count} 隻手｜${ratioText}`);
+  else if (anyOpen) setState("open", "張開", `${count} 隻手｜${ratioText}`);
+  else setState("tracking", "追蹤中", `${count} 隻手｜${ratioText}`);
+
+  // 3D 更新
+  if (three) {
+    const t = now / 1000, g = three.group;
+    g.position.lerp(three.target, Math.min(1, dt * 10));
+    const targetScale = 1 + openAmount * 0.9 + (grabbing !== null ? 0.1 : 0);
+    three.scale += (targetScale - three.scale) * Math.min(1, dt * 6);
+    g.scale.setScalar(three.scale);
+    const spin = 0.4 + openAmount * 1.6 + (grabbing !== null ? 1.2 : 0);
+    g.rotation.y += dt * spin; g.rotation.x += dt * spin * 0.45;
+    three.halo.rotation.z = t * 0.8;
+    const c = new THREE.Color().setHSL(hue / 360, 1, 0.55);
+    three.wire.material.color.copy(c);
+    three.core.material.emissive.copy(c);
+    three.core.material.emissiveIntensity = 0.25 + openAmount * 0.5 + (grabbing !== null ? 0.4 : 0);
+    three.halo.material.color.setHSL(((hue + 110) % 360) / 360, 1, 0.6);
+    three.renderer.render(three.scene, three.camera);
+  }
+
+  // FPS
+  if (now - fpsT > 500) {
+    fpsEl.textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} FPS（偵測）｜粒子 ${particles.length}`;
+    fpsN = 0; fpsT = now;
+  }
+}
+
+// ===== 啟動流程 =====
+async function loadLibs() {
+  if (!mp) {
+    setState("loading", "載入中", "下載 MediaPipe 函式庫…");
+    try { mp = await import(MP_URL); }
+    catch (e) { throw { title: "無法載入 MediaPipe 函式庫", msg: "請確認網路連線，或公司防火牆未封鎖 cdn.jsdelivr.net。", e }; }
+  }
+  if (!THREE) {
+    try { THREE = await import(THREE_URL); }
+    catch (e) { console.warn("three.js 載入失敗，3D 幾何體停用", e); }
+  }
+  if (!landmarker) {
+    setState("loading", "載入中", "下載手部模型…");
+    let fileset;
+    try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); }
+    catch (e) { throw { title: "WASM 執行環境載入失敗", msg: "瀏覽器可能不支援 WebAssembly，請改用最新版 Chrome / Edge。", e }; }
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: "VIDEO", numHands: 2,
+      minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5,
+    });
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+    catch (eGpu) {
+      console.warn("GPU delegate 失敗，改用 CPU", eGpu);
+      try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+      catch (e) { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 取得模型檔，請檢查網路。", e }; }
+    }
+  }
+}
+
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS、localhost 或本機檔案中存取鏡頭。請以 https:// 或 http://localhost 開啟本頁。" };
+  }
+  setState("loading", "等待授權", "請在瀏覽器提示中允許使用鏡頭");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點選網址列左側的鎖頭／鏡頭圖示，將「攝影機」改為「允許」，再按「重新嘗試」。"],
+      SecurityError:   ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭存取。"],
+      NotFoundError:   ["找不到鏡頭", "沒有偵測到可用的攝影機，請確認已連接裝置。"],
+      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被其他程式（如 Teams、Zoom）使用，請關閉後重試。"],
+      AbortError:      ["鏡頭啟動中斷", "請重新嘗試。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg, e };
+  }
+  video.srcObject = stream;
+  await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+  await video.play();
+  stream.getVideoTracks()[0].addEventListener("ended", () => {
+    running = false;
+    showError("鏡頭已中斷", "攝影機連線已結束（可能被拔除或停用），請按「重新嘗試」。");
+  });
+}
+
+startBtn.addEventListener("click", async () => {
+  startBtn.disabled = true;
+  startBtn.textContent = "啟動中…";
+  errBox.classList.remove("show");
+  try {
+    await startCamera();      // 先要權限，使用者拒絕時可立即得到提示
+    await loadLibs();
+    if (THREE && !three) initThree();
+    video.classList.add("on");
+    overlay.classList.add("hidden");
+    fpsEl.style.display = "block";
+    setState("scanning", "偵測中", "請將手放入畫面");
+    if (!running) { running = true; prevT = performance.now(); loop(); }
+  } catch (err) {
+    console.error(err.e || err);
+    showError(err.title || "發生未預期的錯誤", err.msg || String(err));
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) running = false;
+  else if (landmarker && video.srcObject && !running) { running = true; prevT = performance.now(); loop(); }
+});
+</script>
+</body>
+</html>

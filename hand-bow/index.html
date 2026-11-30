@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>雙手拉弓</title>
+<style>
+  :root {
+    --bg: #05070d;
+    --panel: rgba(10, 16, 28, 0.74);
+    --line: rgba(0, 229, 255, 0.28);
+    --cyan: #00e5ff;
+    --magenta: #ff3df2;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
+    --text: #d8e6ff;
+    --muted: #7b8bab;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+  body { background: radial-gradient(ellipse at 50% 110%, #0d2a3a 0%, #05070d 60%); }
+
+  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+    opacity: 0; transition: opacity .6s; filter: saturate(.6) brightness(.45); z-index: 0; }
+  #video.on { opacity: 1; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+
+  .hud { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 10px; }
+  #status { top: 16px; left: 16px; padding: 10px 14px; min-width: 200px; }
+  #status .label, #stats .label { font-size: 11px; letter-spacing: .18em; color: var(--muted); text-transform: uppercase; }
+  #status .row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  #status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 10px currentColor; color: var(--muted); flex: none; }
+  #status .text { font-size: 18px; font-weight: 600; }
+  #status .sub { margin-top: 4px; font-size: 12px; color: var(--muted); }
+  #status[data-s="ok"] .dot   { background: var(--cyan); color: var(--cyan); }
+  #status[data-s="draw"] .dot { background: var(--magenta); color: var(--magenta); }
+  #status[data-s="warn"] .dot { background: var(--amber); color: var(--amber); animation: blink 1s infinite; }
+  #status[data-s="draw"] .text { color: var(--magenta); }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  #stats { top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 20px; display: flex; gap: 26px; text-align: center; }
+  #stats .val { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #timeVal.low { color: var(--red); }
+
+  #side { top: 16px; right: 16px; padding: 10px 14px; min-width: 150px; font-size: 13px; line-height: 1.8; }
+  #side b { font-variant-numeric: tabular-nums; }
+  #windArrow { display: inline-block; transition: transform .4s; color: var(--cyan); }
+  #comboVal { color: var(--amber); }
+
+  #stats, #side, #status { display: none; }
+  body.playing #stats, body.playing #side, body.playing #status { display: block; }
+  body.playing #stats { display: flex; }
+
+  .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(3,6,12,.55);
+    transition: opacity .35s; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .card { text-align: center; padding: 30px 32px; max-width: min(560px, calc(100vw - 32px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(10px); }
+  .card h1 { font-size: 30px; letter-spacing: .1em; margin-bottom: 8px;
+    background: linear-gradient(90deg, var(--cyan), var(--magenta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.75; }
+  .how { text-align: left; margin: 18px auto 22px; font-size: 14px; line-height: 1.9; color: var(--text); max-width: 420px; }
+  .how span { display: inline-block; min-width: 1.6em; color: var(--cyan); font-weight: 700; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .08em; color: var(--cyan);
+    background: rgba(0,229,255,.06); border: 1px solid var(--cyan); border-radius: 999px; padding: 12px 28px; cursor: pointer;
+    box-shadow: 0 0 16px rgba(0,229,255,.3); transition: all .2s; }
+  button:hover:not(:disabled) { background: rgba(0,229,255,.16); box-shadow: 0 0 28px rgba(0,229,255,.55); }
+  button.alt { color: var(--muted); border-color: rgba(123,139,171,.6); box-shadow: none; }
+  button.alt:hover { color: var(--text); background: rgba(123,139,171,.12); }
+  button:disabled { opacity: .5; cursor: wait; }
+  #error { display: none; margin-top: 18px; text-align: left; font-size: 13px; line-height: 1.7;
+    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.08); color: #ffc2cd; border-radius: 8px; padding: 10px 12px; }
+  #error.show { display: block; }
+  #error strong { color: var(--red); display: block; }
+  .big { font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); margin: 6px 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 22px; }
+  .grid div { background: rgba(0,229,255,.05); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .grid b { display: block; font-size: 20px; }
+  .grid small { color: var(--muted); font-size: 12px; }
+  #newBest { color: var(--amber); font-weight: 700; display: none; }
+
+  #countdown { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; pointer-events: none;
+    font-size: 140px; font-weight: 800; color: var(--cyan); text-shadow: 0 0 40px rgba(0,229,255,.7); }
+
+  @media (max-width: 640px) {
+    #status { top: auto; bottom: 16px; left: 16px; right: 16px; min-width: 0; }
+    #side { top: 76px; }
+    #stats { gap: 16px; padding: 6px 14px; }
+    #stats .val { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+  <video id="video" playsinline muted></video>
+  <canvas id="game"></canvas>
+  <div id="countdown"></div>
+
+  <div id="status" class="hud" data-s="warn">
+    <div class="label">Hands</div>
+    <div class="row"><span class="dot"></span><span class="text" id="stText">等待雙手</span></div>
+    <div class="sub" id="stSub">把兩隻手都放進畫面</div>
+  </div>
+  <div id="stats" class="hud">
+    <div><div class="label">分數</div><div class="val" id="scoreVal">0</div></div>
+    <div><div class="label">時間</div><div class="val" id="timeVal">60</div></div>
+    <div><div class="label">命中</div><div class="val" id="accVal">0/0</div></div>
+  </div>
+  <div id="side" class="hud">
+    <div>風向 <span id="windArrow">➜</span> <b id="windVal">0</b></div>
+    <div>連擊 <b id="comboVal">×1.0</b></div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <div class="card">
+      <a href="../" style="display:inline-block;margin-bottom:10px;font-size:13px;color:#8a97b6;text-decoration:none">← 遊戲首頁</a>
+      <h1>雙手拉弓</h1>
+      <p>一手撐弓、一手拉弦，射中飄浮的標靶。</p>
+      <div class="how">
+        <div><span>1</span>一隻手張開放在前面，當作「弓」</div>
+        <div><span>2</span>另一隻手用<b>拇指＋食指捏住</b>，往後拉 → 拉越遠力道越大</div>
+        <div><span>3</span><b>放開捏合</b>就射箭，箭會受重力和風影響</div>
+        <div><span>★</span>射中靶心分數最高，連續命中有加乘；射破氣球加 3 秒</div>
+      </div>
+      <div class="btns">
+        <button id="camBtn">開啟鏡頭開始</button>
+        <button id="mouseBtn" class="alt">用滑鼠／觸控玩</button>
+      </div>
+      <div class="btns" style="margin-top:12px">
+        <button class="alt" onclick="location.href='duel.html'" style="color:var(--magenta);border-color:var(--magenta)">⚔ 雙人對戰模式</button>
+      </div>
+      <div id="error"></div>
+      <p style="margin-top:16px;font-size:12px">影像只在本機瀏覽器處理，不會上傳。</p>
+    </div>
+  </div>
+
+  <div id="over" class="overlay hidden">
+    <div class="card">
+      <h1>時間到</h1>
+      <div class="big" id="finalScore">0</div>
+      <div id="newBest">新紀錄！</div>
+      <div class="grid">
+        <div><b id="fAcc">0%</b><small>命中率</small></div>
+        <div><b id="fCombo">0</b><small>最高連擊</small></div>
+        <div><b id="fBest">0</b><small>最佳紀錄</small></div>
+      </div>
+      <div class="btns">
+        <button id="againBtn">再玩一次</button>
+        <button id="menuBtn" class="alt">回主選單</button>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+// ===== CDN 版本 =====
+const MP_VER    = "1.2.3";
+const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+// ===== 遊戲參數 =====
+const ROUND_SEC  = 60;
+const PINCH_ON   = 0.25;   // 捏合比（拇指尖-食指尖 / 手掌尺寸）低於此值 → 捏住
+const PINCH_OFF  = 0.40;   // 高於此值 → 放開（遲滯）
+const MIN_DRAW   = 40;     // 拉弦距離（像素，×S）低於此值力道為 0
+const MAX_DRAW   = 300;    // 拉弦距離達此值力道 100%
+const MIN_POWER  = 0.12;   // 力道太小放開時不射
+const GRAVITY    = 900;
+const LOST_GRACE = 0.25;   // 拉弓中手短暫丟失的容許秒數
+const RINGS      = [10, 8, 6, 4, 2];
+
+// ===== DOM =====
+const $ = (id) => document.getElementById(id);
+const video = $("video"), cv = $("game"), g = cv.getContext("2d");
+const menu = $("menu"), over = $("over"), errBox = $("error"), cdEl = $("countdown");
+const camBtn = $("camBtn"), mouseBtn = $("mouseBtn");
+
+let W = innerWidth, H = innerHeight, DPR = 1, S = 1;
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+  S = Math.max(0.6, Math.min(W, H) / 800);
+  cv.width = W * DPR; cv.height = H * DPR;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", resize);
+resize();
+
+// ===== 狀態 =====
+const game = {
+  mode: "menu",          // menu | countdown | playing | over
+  input: null,           // "hand" | "mouse"
+  time: ROUND_SEC, elapsed: 0, score: 0, shots: 0, hits: 0, combo: 0, maxCombo: 0,
+  wind: 0, windTimer: 0, balloonTimer: 4, countdown: 0,
+};
+let best = 0;
+try { best = Number(localStorage.getItem("handbow-best")) || 0; } catch {}
+
+let targets = [], arrows = [], balloons = [], particles = [], floaters = [];
+const aim = { active: false, bow: null, draw: null, power: 0, angle: 0, lostT: 0, stringLabel: null };
+let lastInput = null;   // 每幀的輸入結果（給繪圖用）
+
+// ===== 音效（WebAudio 合成，免外部檔案）=====
+let actx = null;
+function audio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { actx = null; } }
+  if (actx?.state === "suspended") actx.resume();
+  return actx;
+}
+function tone(freq, dur, type = "sine", vol = 0.2, slide = 0) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), v = a.createGain(), t = a.currentTime;
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(v).connect(a.destination); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  twang: (p) => tone(180 + p * 160, 0.25, "triangle", 0.25, -120),
+  hit:   (pts) => { tone(520 + pts * 40, 0.12, "square", 0.08); tone(260, 0.2, "sine", 0.2, -80); },
+  pop:   () => tone(900, 0.12, "sawtooth", 0.08, 600),
+  miss:  () => tone(140, 0.18, "sine", 0.1, -60),
+  tick:  () => tone(660, 0.08, "sine", 0.12),
+  go:    () => tone(990, 0.25, "triangle", 0.18),
+};
+
+// ===== 標靶 / 氣球 =====
+function targetRadius() {
+  const prog = Math.min(1, game.elapsed / ROUND_SEC);
+  return (58 - 20 * prog) * S;
+}
+function spawnTarget() {
+  const r = targetRadius();
+  let x, y, tries = 0;
+  do {
+    x = W * 0.12 + Math.random() * W * 0.76;
+    y = H * 0.14 + Math.random() * H * 0.48;
+    tries++;
+  } while (tries < 30 && (
+    targets.some((t) => Math.hypot(t.x - x, t.y - y) < t.r + r + 30 * S) ||
+    (aim.bow && Math.hypot(aim.bow.x - x, aim.bow.y - y) < 200 * S)));
+  const moving = game.elapsed > 20;
+  const wavy = game.elapsed > 40;
+  targets.push({
+    x, y, r, baseY: y, phase: Math.random() * 6.28,
+    vx: moving ? (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 80) * S : 0,
+    wavy, born: 0, hitT: -1,
+  });
+}
+function spawnBalloon() {
+  balloons.push({ x: W * 0.1 + Math.random() * W * 0.8, y: H + 40 * S, r: 22 * S,
+    vy: -(70 + Math.random() * 40) * S, phase: Math.random() * 6.28, hue: Math.random() * 360 });
+}
+
+// ===== 射箭 =====
+function fire() {
+  const sp = (650 + 1500 * aim.power) * S;
+  const c = Math.cos(aim.angle), s = Math.sin(aim.angle);
+  arrows.push({ x: aim.bow.x + c * 20 * S, y: aim.bow.y + s * 20 * S, vx: c * sp, vy: s * sp, t: 0, stuck: null, dead: false });
+  game.shots++;
+  sfx.twang(aim.power);
+}
+
+function segCircle(x1, y1, x2, y2, cx, cy) {
+  const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((cx - x1) * dx + (cy - y1) * dy) / l2));
+  const px = x1 + dx * t, py = y1 + dy * t;
+  return { d: Math.hypot(px - cx, py - cy), px, py };
+}
+
+function addFloater(x, y, text, color) { floaters.push({ x, y, text, color, life: 1 }); }
+function burst(x, y, hue, n = 24) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, sp = (80 + Math.random() * 320) * S;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, hue: hue + (Math.random() - .5) * 40, size: (2 + Math.random() * 3) * S });
+  }
+}
+
+function updateArrows(dt) {
+  for (const a of arrows) {
+    if (a.stuck) {
+      const t = a.stuck.target;
+      a.x = t.x + a.stuck.ox; a.y = t.y + a.stuck.oy;
+      a.t += dt;
+      if (t.dead) a.dead = true;
+      continue;
+    }
+    const px = a.x, py = a.y;
+    a.vy += GRAVITY * S * dt;
+    a.vx += game.wind * S * dt;
+    a.x += a.vx * dt; a.y += a.vy * dt; a.t += dt;
+
+    if (game.mode === "playing") {
+      for (const b of balloons) {
+        if (b.dead) continue;
+        const hit = segCircle(px, py, a.x, a.y, b.x, b.y);
+        if (hit.d < b.r) {
+          b.dead = true;
+          game.score += 5; game.time = Math.min(ROUND_SEC + 30, game.time + 3);
+          burst(b.x, b.y, b.hue, 30); sfx.pop();
+          addFloater(b.x, b.y, "+5　+3 秒", "#7cff6b");
+        }
+      }
+      for (const t of targets) {
+        if (t.hitT >= 0) continue;
+        const hit = segCircle(px, py, a.x, a.y, t.x, t.y);
+        if (hit.d < t.r) {
+          const ring = Math.min(4, Math.floor(hit.d / (t.r / 5)));
+          const base = RINGS[ring];
+          game.combo++; game.maxCombo = Math.max(game.maxCombo, game.combo);
+          const mult = 1 + Math.min(game.combo - 1, 4) * 0.25;
+          const pts = Math.round(base * mult);
+          game.score += pts; game.hits++;
+          t.hitT = 0;
+          a.stuck = { target: t, ox: hit.px - t.x, oy: hit.py - t.y, angle: Math.atan2(a.vy, a.vx) };
+          a.x = hit.px; a.y = hit.py;
+          burst(hit.px, hit.py, ring === 0 ? 50 : 190, ring === 0 ? 40 : 22);
+          sfx.hit(base);
+          addFloater(t.x, t.y - t.r - 10 * S, ring === 0 ? `靶心！+${pts}` : `+${pts}${mult > 1 ? `　×${mult.toFixed(2)}` : ""}`,
+            ring === 0 ? "#ffb547" : "#00e5ff");
+          break;
+        }
+      }
+    }
+    if (!a.stuck && (a.y > H + 80 * S || a.x < -150 * S || a.x > W + 150 * S || a.t > 6)) {
+      a.dead = true;
+      if (game.mode === "playing") {
+        if (game.combo > 0) addFloater(Math.max(40, Math.min(W - 40, a.x)), Math.min(H - 40, a.y), "連擊中斷", "#ff4d6d");
+        game.combo = 0; sfx.miss();
+      }
+    }
+  }
+  arrows = arrows.filter((a) => !a.dead && !(a.stuck && a.t > 3));
+}
+
+function updateTargets(dt) {
+  for (const t of targets) {
+    t.born = Math.min(1, t.born + dt * 3);
+    t.phase += dt;
+    if (t.hitT >= 0) {
+      t.hitT += dt;
+      if (t.hitT > 0.6) t.dead = true;
+      continue;
+    }
+    if (t.vx) {
+      t.x += t.vx * dt;
+      if (t.x < t.r + 10 || t.x > W - t.r - 10) { t.vx *= -1; t.x = Math.max(t.r + 10, Math.min(W - t.r - 10, t.x)); }
+    }
+    if (t.wavy) t.y = t.baseY + Math.sin(t.phase * 1.4) * 40 * S;
+  }
+  targets = targets.filter((t) => !t.dead);
+  while (game.mode === "playing" && targets.length < 3) spawnTarget();
+
+  for (const b of balloons) {
+    b.phase += dt; b.y += b.vy * dt; b.x += Math.sin(b.phase * 2) * 30 * S * dt;
+    if (b.y < -60 * S) b.dead = true;
+  }
+  balloons = balloons.filter((b) => !b.dead);
+}
+
+// ===== 手部偵測 =====
+let mp = null, landmarker = null, lastVideoTime = -1, lastResult = null;
+const smooth = { bow: null, draw: null };
+
+function toScreen(lm) {
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh);
+  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: W - (lm.x * vw * s + ox), y: lm.y * vh * s + oy };   // 鏡像
+}
+const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+const lerpPt = (prev, p, k) => (prev ? { x: prev.x + (p.x - prev.x) * k, y: prev.y + (p.y - prev.y) * k } : { ...p });
+
+// 依「位置」追蹤每隻手（不用 MediaPipe 的左右手標籤，它在雙手交錯或靠近時常會互換）
+let tracks = [];            // { id, palm, missT }
+let nextTrackId = 1;
+const roles = { str: null, bow: null };   // 黏著式角色：一旦決定就不輕易交換
+const PINCH_CONFIRM = 3;    // 連續幾幀捏合才算「開始拉弦」，避免單幀誤判
+const BOW_DEADZONE = 14;    // 弓手小於此位移（×S）不移動，弓才穩
+
+function matchTracks(hands, dt) {
+  const prev = tracks.filter((t) => t.missT < 0.4);
+  const maxJump = 260 * S;
+  let best = { cost: Infinity, pairs: [] };
+  // 窮舉（最多 2 隻手 × 2 條軌跡）：每隻手配給最近的舊軌跡，或開新軌跡
+  const tryAssign = (hi, used, cost, pairs) => {
+    if (hi === hands.length) { if (cost < best.cost) best = { cost, pairs: [...pairs] }; return; }
+    tryAssign(hi + 1, used, cost + maxJump, pairs);
+    for (const t of prev) {
+      if (used.has(t)) continue;
+      const d = Math.hypot(t.palm.x - hands[hi].palm.x, t.palm.y - hands[hi].palm.y);
+      if (d >= maxJump) continue;
+      used.add(t); pairs.push([hi, t]);
+      tryAssign(hi + 1, used, cost + d, pairs);
+      pairs.pop(); used.delete(t);
+    }
+  };
+  tryAssign(0, new Set(), 0, []);
+  for (const [hi, t] of best.pairs) hands[hi].id = t.id;
+  for (const h of hands) if (!h.id) h.id = nextTrackId++;
+  const next = hands.map((h) => {
+    const old = tracks.find((t) => t.id === h.id);
+    return { id: h.id, palm: h.palm, missT: 0, pinchN: old ? old.pinchN : 0, pinch: old ? old.pinch : false };
+  });
+  for (const t of tracks) if (!next.some((n) => n.id === t.id) && t.missT + dt < 0.4) next.push({ ...t, missT: t.missT + dt });
+  tracks = next;
+}
+
+let handsCache = [], handsCacheRes = null, handsCacheT = 0;
+function handInput() {
+  const res = lastResult;
+  // 只在有新的偵測結果時才更新追蹤與捏合計數（畫面幀率比偵測幀率高）
+  if (res !== handsCacheRes) {
+    const now = performance.now();
+    const dt = handsCacheT ? Math.min(0.2, (now - handsCacheT) / 1000) : 1 / 30;
+    handsCacheT = now; handsCacheRes = res;
+    const hs = [];
+    if (res?.landmarks?.length) {
+      res.landmarks.forEach((lm) => {
+        const pts = lm.map(toScreen);
+        const palm = [0, 5, 9, 13, 17].reduce((acc, k) => ({ x: acc.x + pts[k].x / 5, y: acc.y + pts[k].y / 5 }), { x: 0, y: 0 });
+        const palmSize = d3(lm[0], lm[9]) || 1e-6;
+        hs.push({ pts, palm, ratio: d3(lm[4], lm[8]) / palmSize,
+          pinchPt: { x: (pts[4].x + pts[8].x) / 2, y: (pts[4].y + pts[8].y) / 2 } });
+      });
+    }
+    // 同一隻手被偵測兩次（兩個手掌幾乎重疊）→ 只留一個
+    if (hs.length === 2 && Math.hypot(hs[0].palm.x - hs[1].palm.x, hs[0].palm.y - hs[1].palm.y) < 40 * S) hs.pop();
+    matchTracks(hs, dt);
+    // 每隻手的捏合狀態（遲滯 + 連續幀確認），跟著追蹤 id 走
+    for (const h of hs) {
+      const t = tracks.find((x) => x.id === h.id);
+      t.pinch = t.pinch ? h.ratio < PINCH_OFF : h.ratio < PINCH_ON;
+      t.pinchN = t.pinch ? t.pinchN + 1 : 0;
+      h.pinch = t.pinch; h.pinchN = t.pinchN;
+    }
+    handsCache = hs;
+  }
+  const hands = handsCache;
+
+  const out = { hands, count: hands.length, bow: null, draw: null, pinching: false, lost: false, stringLabel: null, bowLabel: null };
+  const byId = (id) => hands.find((h) => h.id === id) || null;
+
+  // 角色判定
+  if (aim.active) {
+    // 拉弓中：角色鎖死，不重新判斷
+  } else if (hands.length === 2) {
+    const ready = hands.filter((h) => h.pinchN >= PINCH_CONFIRM);
+    if (ready.length === 1) { roles.str = ready[0].id; roles.bow = hands.find((h) => h !== ready[0]).id; }
+    else if (ready.length === 2 && !hands.some((h) => h.id === roles.str)) {
+      const s = ready.reduce((a, b) => (a.ratio < b.ratio ? a : b));
+      roles.str = s.id; roles.bow = hands.find((h) => h !== s).id;
+    }
+    // 沒人捏或兩手都捏且原角色還在 → 保留原角色（黏著）
+    if (!hands.some((h) => h.id === roles.str) || !hands.some((h) => h.id === roles.bow)) {
+      if (!ready.length) { roles.str = null; roles.bow = null; }
+    }
+  }
+  out.stringLabel = roles.str; out.bowLabel = roles.bow;
+
+  const str = byId(roles.str), bowH = byId(roles.bow);
+  if (!str || !bowH) { out.lost = true; return out; }
+
+  if (!aim.active) {
+    // 還沒開始拉：只有弦手「確認捏住」才算開始，並把平滑點直接對齊目前位置（避免跳動）
+    if (str.pinchN < PINCH_CONFIRM) return out;
+    smooth.bow = { ...bowH.palm };
+    smooth.draw = { ...str.pinchPt };
+  } else {
+    // 弓：死區 + 較重平滑，手輕微晃動時弓不動
+    const d = Math.hypot(bowH.palm.x - smooth.bow.x, bowH.palm.y - smooth.bow.y);
+    if (d > BOW_DEADZONE * S) {
+      const k = 0.25;
+      const ex = (bowH.palm.x - smooth.bow.x) * (1 - BOW_DEADZONE * S / d);
+      const ey = (bowH.palm.y - smooth.bow.y) * (1 - BOW_DEADZONE * S / d);
+      smooth.bow = { x: smooth.bow.x + ex * k, y: smooth.bow.y + ey * k };
+    }
+    smooth.draw = lerpPt(smooth.draw, str.pinchPt, 0.6);
+  }
+  Object.assign(out, { bow: smooth.bow, draw: smooth.draw, pinching: str.pinch });
+  return out;
+}
+
+// ===== 滑鼠 / 觸控 =====
+const ptr = { down: false, anchor: null, pos: null };
+cv.addEventListener("pointerdown", (e) => {
+  if (game.input !== "mouse" || game.mode !== "playing") return;
+  cv.setPointerCapture(e.pointerId);
+  ptr.down = true; ptr.anchor = { x: e.clientX, y: e.clientY }; ptr.pos = { x: e.clientX, y: e.clientY };
+});
+cv.addEventListener("pointermove", (e) => { if (ptr.down) ptr.pos = { x: e.clientX, y: e.clientY }; });
+const ptrUp = () => { ptr.down = false; };
+cv.addEventListener("pointerup", ptrUp);
+cv.addEventListener("pointercancel", () => { ptr.down = false; aim.active = false; });
+
+function mouseInput() {
+  if (!ptr.anchor) return { bow: null, draw: null, pinching: false, lost: false, count: 0, hands: [] };
+  return { bow: ptr.anchor, draw: ptr.pos, pinching: ptr.down, lost: false, count: 0, hands: [] };
+}
+
+// ===== 瞄準狀態機 =====
+function updateAim(inp, dt) {
+  if (game.mode !== "playing") { aim.active = false; return; }
+  if (!aim.active) {
+    if (inp.pinching && inp.bow && inp.draw) {
+      aim.active = true; aim.lostT = 0; aim.stringLabel = inp.stringLabel || null;
+    } else return;
+  }
+  if (inp.lost || !inp.bow) {
+    aim.lostT += dt;
+    if (aim.lostT > LOST_GRACE) { aim.active = false; aim.stringLabel = null; }
+    return;
+  }
+  aim.lostT = 0;
+  aim.bow = { ...inp.bow }; aim.draw = { ...inp.draw };
+  const dx = aim.bow.x - aim.draw.x, dy = aim.bow.y - aim.draw.y;
+  const dist = Math.hypot(dx, dy);
+  aim.power = Math.max(0, Math.min(1, (dist - MIN_DRAW * S) / ((MAX_DRAW - MIN_DRAW) * S)));
+  if (dist > 2) aim.angle = Math.atan2(dy, dx);
+  if (!inp.pinching) {
+    if (aim.power >= MIN_POWER) fire();
+    aim.active = false; aim.stringLabel = null;
+    if (game.input === "mouse") ptr.anchor = null;
+  }
+}
+
+// ===== 繪圖 =====
+function drawTarget(t) {
+  const pop = t.hitT >= 0 ? 1 + t.hitT * 0.6 : t.born;
+  const alpha = t.hitT >= 0 ? Math.max(0, 1 - t.hitT / 0.6) : 1;
+  const r = t.r * pop;
+  g.save();
+  g.globalAlpha = alpha;
+  g.shadowColor = "#00e5ff"; g.shadowBlur = 18 * S;
+  const cols = ["#ffb547", "#ff3df2", "#00e5ff", "#1b6fff", "#0b2a44"];
+  for (let i = 4; i >= 0; i--) {
+    g.fillStyle = cols[i];
+    g.beginPath(); g.arc(t.x, t.y, r * (i + 1) / 5, 0, Math.PI * 2); g.fill();
+    g.shadowBlur = 0;
+  }
+  g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 1.5;
+  for (let i = 1; i <= 5; i++) { g.beginPath(); g.arc(t.x, t.y, r * i / 5, 0, Math.PI * 2); g.stroke(); }
+  g.restore();
+}
+
+function drawBalloon(b) {
+  g.save();
+  g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(b.x, b.y + b.r); g.quadraticCurveTo(b.x + 8 * S, b.y + b.r * 2, b.x, b.y + b.r * 3); g.stroke();
+  const grd = g.createRadialGradient(b.x - b.r * .3, b.y - b.r * .3, 2, b.x, b.y, b.r);
+  grd.addColorStop(0, `hsl(${b.hue},100%,80%)`); grd.addColorStop(1, `hsl(${b.hue},90%,50%)`);
+  g.fillStyle = grd; g.shadowColor = `hsl(${b.hue},100%,60%)`; g.shadowBlur = 16 * S;
+  g.beginPath(); g.ellipse(b.x, b.y, b.r * .85, b.r, 0, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+
+function drawArrowShape(x, y, ang, len, color = "#d8e6ff") {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const tx = x - c * len, ty = y - s * len;
+  g.save();
+  g.strokeStyle = color; g.lineWidth = 3 * S; g.lineCap = "round";
+  g.shadowColor = "#00e5ff"; g.shadowBlur = 8 * S;
+  g.beginPath(); g.moveTo(tx, ty); g.lineTo(x, y); g.stroke();
+  g.fillStyle = "#ffffff";
+  g.beginPath();
+  g.moveTo(x + c * 10 * S, y + s * 10 * S);
+  g.lineTo(x - s * 6 * S, y + c * 6 * S);
+  g.lineTo(x + s * 6 * S, y - c * 6 * S);
+  g.closePath(); g.fill();
+  g.strokeStyle = "#ff3df2"; g.lineWidth = 2 * S;
+  for (const k of [0, 8]) {
+    const fx = tx + c * k * S, fy = ty + s * k * S;
+    g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx - c * 8 * S - s * 7 * S, fy - s * 8 * S + c * 7 * S); g.stroke();
+    g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx - c * 8 * S + s * 7 * S, fy - s * 8 * S - c * 7 * S); g.stroke();
+  }
+  g.restore();
+}
+
+function drawBow() {
+  if (!aim.active || !aim.bow) return;
+  const { bow, draw, angle, power } = aim;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const L = 85 * S;
+  const tipA = { x: bow.x - s * L, y: bow.y + c * L };
+  const tipB = { x: bow.x + s * L, y: bow.y - c * L };
+  const bend = (28 + power * 22) * S;
+  const ctrl = { x: bow.x + c * bend, y: bow.y + s * bend };
+
+  // 預測軌跡（只畫前段）
+  const sp = (650 + 1500 * power) * S;
+  let x = bow.x, y = bow.y, vx = c * sp, vy = s * sp;
+  g.save();
+  g.fillStyle = "rgba(124,255,107,.75)";
+  const steps = 14 + Math.round(power * 10);
+  for (let i = 0; i < steps; i++) {
+    for (let k = 0; k < 2; k++) {
+      const dt = 1 / 60;
+      vy += GRAVITY * S * dt; vx += game.wind * S * dt; x += vx * dt; y += vy * dt;
+    }
+    g.globalAlpha = 0.9 * (1 - i / steps);
+    g.beginPath(); g.arc(x, y, 3 * S, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+
+  // 弓身
+  g.save();
+  g.lineCap = "round";
+  g.strokeStyle = "#00e5ff"; g.shadowColor = "#00e5ff"; g.shadowBlur = 16 * S; g.lineWidth = 6 * S;
+  g.beginPath(); g.moveTo(tipA.x, tipA.y); g.quadraticCurveTo(ctrl.x, ctrl.y, tipB.x, tipB.y); g.stroke();
+  // 弦
+  g.shadowBlur = 6 * S; g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 1.6 * S;
+  g.beginPath(); g.moveTo(tipA.x, tipA.y); g.lineTo(draw.x, draw.y); g.lineTo(tipB.x, tipB.y); g.stroke();
+  g.restore();
+
+  // 搭在弦上的箭
+  const len = Math.max(60 * S, Math.hypot(bow.x - draw.x, bow.y - draw.y) + 30 * S);
+  drawArrowShape(draw.x + c * len, draw.y + s * len, angle, len);
+
+  // 力道環
+  const col = power < MIN_POWER ? "#7b8bab" : power > 0.85 ? "#ffb547" : "#ff3df2";
+  g.save();
+  g.lineWidth = 5 * S; g.lineCap = "round";
+  g.strokeStyle = "rgba(255,255,255,.12)";
+  g.beginPath(); g.arc(draw.x, draw.y, 26 * S, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 10 * S;
+  g.beginPath(); g.arc(draw.x, draw.y, 26 * S, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * power); g.stroke();
+  g.fillStyle = col; g.font = `700 ${13 * S}px system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.shadowBlur = 0;
+  g.fillText(`${Math.round(power * 100)}%`, draw.x, draw.y + 44 * S);
+  g.restore();
+}
+
+function drawHands(inp) {
+  if (!mp || !inp?.hands?.length) return;
+  g.save();
+  g.lineCap = "round";
+  for (const h of inp.hands) {
+    const isStr = h.id === inp.stringLabel, isBow = h.id === inp.bowLabel;
+    const col = isStr ? "#ff3df2" : isBow ? "#00e5ff" : "#7b8bab";
+    g.strokeStyle = col; g.globalAlpha = 0.45; g.lineWidth = 2;
+    g.beginPath();
+    for (const { start, end } of mp.HandLandmarker.HAND_CONNECTIONS) {
+      g.moveTo(h.pts[start].x, h.pts[start].y); g.lineTo(h.pts[end].x, h.pts[end].y);
+    }
+    g.stroke();
+    g.globalAlpha = 0.8; g.fillStyle = col;
+    for (const k of [4, 8]) { g.beginPath(); g.arc(h.pts[k].x, h.pts[k].y, 4, 0, Math.PI * 2); g.fill(); }
+    if (isStr || isBow) {
+      g.globalAlpha = 0.9; g.font = `700 ${16 * S}px system-ui`; g.textAlign = "center";
+      g.fillText(isStr ? "弦" : "弓", h.pts[0].x, h.pts[0].y + 26 * S);
+    }
+  }
+  g.restore();
+}
+
+function drawParticles(dt) {
+  g.save();
+  g.globalCompositeOperation = "lighter";
+  for (const p of particles) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + 200 * S * dt; p.life -= dt * 1.4;
+    if (p.life <= 0) continue;
+    g.fillStyle = `hsla(${p.hue},100%,65%,${p.life})`;
+    g.beginPath(); g.arc(p.x, p.y, p.size * (0.5 + p.life), 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+  particles = particles.filter((p) => p.life > 0);
+
+  g.save();
+  g.textAlign = "center"; g.font = `800 ${22 * S}px system-ui`;
+  for (const f of floaters) {
+    f.y -= 50 * S * dt; f.life -= dt * 0.9;
+    if (f.life <= 0) continue;
+    g.globalAlpha = Math.min(1, f.life * 1.5);
+    g.fillStyle = f.color; g.shadowColor = f.color; g.shadowBlur = 12 * S;
+    g.fillText(f.text, f.x, f.y);
+  }
+  g.restore();
+  floaters = floaters.filter((f) => f.life > 0);
+}
+
+// ===== HUD =====
+const ui = {
+  st: $("status"), stText: $("stText"), stSub: $("stSub"),
+  score: $("scoreVal"), time: $("timeVal"), acc: $("accVal"),
+  windArrow: $("windArrow"), windVal: $("windVal"), combo: $("comboVal"),
+};
+let hudCache = "";
+function setStatus(s, text, sub) {
+  const key = s + text + sub;
+  if (key === hudCache) return;
+  hudCache = key;
+  ui.st.dataset.s = s; ui.stText.textContent = text; ui.stSub.textContent = sub;
+}
+function updateHud(inp) {
+  ui.score.textContent = game.score;
+  const tSec = Math.max(0, Math.ceil(game.time));
+  ui.time.textContent = tSec;
+  ui.time.classList.toggle("low", game.time <= 10);
+  ui.acc.textContent = `${game.hits}/${game.shots}`;
+  const w = game.wind / 120;
+  ui.windArrow.style.transform = `scaleX(${w < 0 ? -1 : 1})`;
+  ui.windVal.textContent = Math.abs(w) < 0.05 ? "無風" : `${Math.max(1, Math.round(Math.abs(w) * 10))} 級`;
+  ui.windArrow.style.opacity = Math.abs(w) < 0.05 ? 0.3 : 1;
+  const mult = game.combo > 0 ? 1 + Math.min(game.combo - 1, 4) * 0.25 : 1;
+  ui.combo.textContent = `${game.combo} 連　×${mult.toFixed(2)}`;
+
+  if (game.input === "mouse") {
+    if (aim.active) setStatus("draw", `拉弓中 ${Math.round(aim.power * 100)}%`, "放開滑鼠／手指就射");
+    else setStatus("ok", "滑鼠模式", "在畫面按住並往反方向拖曳");
+    return;
+  }
+  if (aim.active) setStatus("draw", `拉弓中 ${Math.round(aim.power * 100)}%`, aim.power < MIN_POWER ? "再拉遠一點" : "放開捏合就射");
+  else if (inp.count === 0) setStatus("warn", "看不到手", "把兩隻手都放進畫面");
+  else if (inp.count === 1) setStatus("warn", "只看到一隻手", "需要兩隻手：一手撐弓、一手拉弦");
+  else setStatus("ok", "雙手就位", "用一隻手的拇指＋食指捏住來拉弦");
+}
+
+// ===== 遊戲流程 =====
+function resetRound() {
+  Object.assign(game, { time: ROUND_SEC, elapsed: 0, score: 0, shots: 0, hits: 0, combo: 0, maxCombo: 0,
+    wind: 0, windTimer: 8, balloonTimer: 5 });
+  targets = []; arrows = []; balloons = []; particles = []; floaters = [];
+  aim.active = false; ptr.anchor = null; ptr.down = false;
+}
+function startCountdown() {
+  resetRound();
+  menu.classList.add("hidden"); over.classList.add("hidden");
+  document.body.classList.add("playing");
+  game.mode = "countdown"; game.countdown = 3.999;
+  for (let i = 0; i < 3; i++) spawnTarget();
+}
+function endRound() {
+  game.mode = "over"; aim.active = false;
+  const isBest = game.score > best;
+  if (isBest) { best = game.score; try { localStorage.setItem("handbow-best", String(best)); } catch {} }
+  $("finalScore").textContent = game.score;
+  $("fAcc").textContent = game.shots ? `${Math.round(game.hits / game.shots * 100)}%` : "0%";
+  $("fCombo").textContent = game.maxCombo;
+  $("fBest").textContent = best;
+  $("newBest").style.display = isBest && game.score > 0 ? "block" : "none";
+  over.classList.remove("hidden");
+}
+
+let lastCd = 0;
+function updateFlow(dt) {
+  if (game.mode === "countdown") {
+    game.countdown -= dt;
+    const n = Math.ceil(game.countdown - 1);
+    if (n !== lastCd) { lastCd = n; if (n > 0) sfx.tick(); else sfx.go(); }
+    cdEl.textContent = n > 0 ? n : (game.countdown > 0 ? "開始！" : "");
+    if (game.countdown <= 0) { game.mode = "playing"; cdEl.textContent = ""; }
+    return;
+  }
+  if (game.mode !== "playing") return;
+  game.time -= dt; game.elapsed += dt;
+  game.windTimer -= dt;
+  if (game.windTimer <= 0) {
+    game.windTimer = 10;
+    const maxW = game.elapsed < 15 ? 40 : 120;
+    game.wind = (Math.random() * 2 - 1) * maxW;
+  }
+  game.balloonTimer -= dt;
+  if (game.balloonTimer <= 0) { game.balloonTimer = 6 + Math.random() * 4; spawnBalloon(); }
+  if (game.time <= 0) { game.time = 0; endRound(); }
+}
+
+// ===== 主迴圈 =====
+let prevT = performance.now();
+function frame() {
+  requestAnimationFrame(frame);
+  const now = performance.now();
+  const dt = Math.min((now - prevT) / 1000, 0.05); prevT = now;
+
+  if (game.input === "hand" && landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { lastResult = landmarker.detectForVideo(video, now); } catch (e) { console.error(e); }
+  }
+  const inp = game.input === "hand" ? handInput() : mouseInput();
+  lastInput = inp;
+
+  updateFlow(dt);
+  updateAim(inp, dt);
+  updateTargets(dt);
+  updateArrows(dt);
+
+  g.clearRect(0, 0, W, H);
+  if (game.input !== "hand") {
+    // 沒有鏡頭時畫一點地平線背景
+    g.save(); g.strokeStyle = "rgba(0,229,255,.08)"; g.lineWidth = 1;
+    for (let y = H * 0.7; y < H; y += 24 * S) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    g.restore();
+  }
+  for (const t of targets) drawTarget(t);
+  for (const b of balloons) drawBalloon(b);
+  for (const a of arrows) drawArrowShape(a.x, a.y, a.stuck ? a.stuck.angle : Math.atan2(a.vy, a.vx), 70 * S);
+  drawHands(inp);
+  drawBow();
+  drawParticles(dt);
+  if (game.mode === "playing" || game.mode === "countdown") updateHud(inp);
+}
+requestAnimationFrame(frame);
+
+// ===== 鏡頭與模型 =====
+function showError(title, msg) {
+  errBox.innerHTML = "";
+  const s = document.createElement("strong"); s.textContent = title;
+  errBox.append(s, document.createTextNode(msg));
+  errBox.classList.add("show");
+  camBtn.disabled = false; camBtn.textContent = "重新嘗試";
+}
+
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS 或 localhost 存取鏡頭。可以先用「滑鼠／觸控玩」。" };
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream;
+    await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+    await video.play();
+    stream.getVideoTracks()[0].addEventListener("ended", () => {
+      game.input = null; video.classList.remove("on");
+      document.body.classList.remove("playing"); game.mode = "menu";
+      over.classList.add("hidden"); menu.classList.remove("hidden");
+      showError("鏡頭已中斷", "攝影機連線已結束，請重新開啟。");
+    });
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點網址列左側的鎖頭圖示，把「攝影機」改成「允許」後重新嘗試；或改用滑鼠／觸控玩。"],
+      SecurityError: ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭。"],
+      NotFoundError: ["找不到鏡頭", "沒有偵測到攝影機，可以改用滑鼠／觸控玩。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
+      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg };
+  }
+}
+
+async function loadModel() {
+  if (landmarker) return;
+  try { mp = await import(MP_URL); }
+  catch { throw { title: "無法載入 MediaPipe", msg: "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。" }; }
+  let fileset;
+  try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); }
+  catch { throw { title: "WASM 載入失敗", msg: "請改用最新版 Chrome 或 Edge。" }; }
+  const opts = (delegate) => ({
+    baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 2,
+    minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5,
+  });
+  try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch {
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+    catch { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 下載模型，請檢查網路。" }; }
+  }
+}
+
+camBtn.addEventListener("click", async () => {
+  audio();
+  errBox.classList.remove("show");
+  camBtn.disabled = true; camBtn.textContent = "開啟鏡頭中…";
+  try {
+    if (!video.srcObject) await startCamera();
+    camBtn.textContent = "載入手部模型…（第一次約 10–30 秒）";
+    await loadModel();
+    game.input = "hand"; video.classList.add("on");
+    camBtn.disabled = false; camBtn.textContent = "開啟鏡頭開始";
+    startCountdown();
+  } catch (err) {
+    console.error(err);
+    showError(err.title || "發生錯誤", err.msg || String(err));
+  }
+});
+mouseBtn.addEventListener("click", () => {
+  audio();
+  game.input = "mouse"; video.classList.remove("on");
+  startCountdown();
+});
+$("againBtn").addEventListener("click", () => { audio(); startCountdown(); });
+$("menuBtn").addEventListener("click", () => {
+  game.mode = "menu"; document.body.classList.remove("playing");
+  over.classList.add("hidden"); menu.classList.remove("hidden");
+  targets = []; arrows = []; balloons = [];
+});
+</script>
+</body>
+</html>
