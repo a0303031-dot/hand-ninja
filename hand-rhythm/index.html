@@ -1,0 +1,1599 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>節拍方塊</title>
+<style>
+  :root {
+    --bg: #05060f;
+    --panel: rgba(12, 14, 30, 0.82);
+    --line: rgba(180, 124, 255, 0.28);
+    --cyan: #00e5ff;
+    --mag: #ff3df2;
+    --violet: #b47cff;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
+    --text: #e2e8ff;
+    --muted: #8a93b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+
+  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+    opacity: 0; transition: opacity .6s; filter: saturate(.3) brightness(.32) contrast(1.1); z-index: 0; }
+  #video.on { opacity: 1; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+
+  .hud { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 10px; display: none; }
+  .label { font-size: 11px; letter-spacing: .18em; color: var(--muted); }
+  #status { bottom: 14px; left: 14px; padding: 8px 12px; min-width: 200px; max-width: 320px; }
+  body.playing.hand #status { display: block; }
+  body.duo #status { left: 50%; transform: translateX(-50%); bottom: 10px; }
+  #status .row { display: flex; align-items: center; gap: 10px; margin-top: 3px; }
+  #status .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); box-shadow: 0 0 10px var(--muted); }
+  #status[data-s="ok"] .dot { background: var(--lime); box-shadow: 0 0 10px var(--lime); }
+  #status[data-s="warn"] .dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: blink 1s infinite; }
+  #status .text { font-size: 15px; font-weight: 600; }
+  #status .sub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  @keyframes blink { 50% { opacity: .3; } }
+  #pauseBtn { top: 14px; right: 14px; padding: 6px 12px; font-size: 18px; cursor: pointer; color: var(--text); }
+  body.playing #pauseBtn { display: block; }
+
+  .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(3,4,12,.66);
+    transition: opacity .3s; overflow-y: auto; padding: 16px 0; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .card { text-align: center; padding: 26px 28px; width: min(760px, calc(100vw - 32px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(10px); }
+  .card.narrow { width: min(520px, calc(100vw - 32px)); }
+  .card h1 { font-size: 32px; letter-spacing: .14em; margin-bottom: 6px;
+    background: linear-gradient(90deg, var(--cyan), var(--violet), var(--mag)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .home { display: block; width: fit-content; margin-bottom: 8px; font-size: 13px; color: var(--muted); text-decoration: none; }
+  .home:hover { color: var(--text); }
+  .how { text-align: left; margin: 14px auto; font-size: 14px; line-height: 1.85; max-width: 600px; }
+  .how span { display: inline-block; min-width: 1.8em; }
+  .how b { color: var(--cyan); }
+  .songs { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+  .song { text-align: left; font: inherit; color: var(--text); background: rgba(255,255,255,.03); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; cursor: pointer; letter-spacing: 0; box-shadow: none; transition: all .15s; }
+  .song:hover { background: rgba(180,124,255,.1); box-shadow: none; }
+  .song.sel { border-color: var(--cyan); background: rgba(0,229,255,.08); box-shadow: 0 0 18px rgba(0,229,255,.25); }
+  .song .nm { font-size: 16px; font-weight: 800; }
+  .song .meta { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+  .song .stars { color: var(--amber); letter-spacing: .1em; }
+  .custom { text-align: left; font-size: 13px; color: var(--muted); background: rgba(255,255,255,.03); border: 1px dashed var(--line);
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; line-height: 1.9; }
+  .custom.hidden { display: none; }
+  .custom b { color: var(--text); }
+  .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 6px auto 16px; font-size: 13px; color: var(--muted); }
+  select, input[type=number] { font: inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line);
+    border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
+  input[type=number] { width: 84px; }
+  option { background: #0b0f22; }
+  body:not(.duoSel) .duoOpt { display: none; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .06em; color: var(--cyan);
+    background: rgba(0,229,255,.06); border: 1px solid var(--cyan); border-radius: 999px; padding: 11px 26px; cursor: pointer;
+    box-shadow: 0 0 16px rgba(0,229,255,.25); transition: all .2s; }
+  button:hover:not(:disabled) { background: rgba(0,229,255,.15); box-shadow: 0 0 26px rgba(0,229,255,.45); }
+  button.alt { color: var(--muted); border-color: rgba(138,147,184,.6); box-shadow: none; }
+  button.alt:hover { color: var(--text); background: rgba(138,147,184,.12); }
+  button.small { font-size: 13px; padding: 5px 14px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #error { display: none; margin-top: 14px; text-align: left; font-size: 13px; line-height: 1.7;
+    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.08); color: #ffc2cd; border-radius: 8px; padding: 10px 12px; }
+  #error.show { display: block; }
+  #error strong { color: var(--red); display: block; }
+  .set { text-align: left; font-size: 14px; line-height: 1.6; margin: 14px 0; display: grid; gap: 14px; }
+  .set .hint { font-size: 12px; color: var(--muted); }
+  .set .line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .set input[type=range] { flex: 1; min-width: 160px; accent-color: var(--cyan); }
+  .set .val { min-width: 78px; font-variant-numeric: tabular-nums; color: var(--cyan); font-weight: 700; }
+  .pulse { width: 120px; height: 120px; margin: 18px auto; border-radius: 50%; border: 3px solid var(--violet);
+    box-shadow: 0 0 30px rgba(180,124,255,.5); display: grid; place-items: center; font-size: 30px; font-weight: 800; cursor: pointer; }
+  #calMsg { min-height: 3.2em; }
+  .rank { font-size: 96px; font-weight: 900; line-height: 1; text-shadow: 0 0 40px currentColor; }
+  .bigScore { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  .fc { color: var(--amber); font-weight: 800; letter-spacing: .12em; min-height: 1.4em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 18px; }
+  .grid div { background: rgba(180,124,255,.06); border: 1px solid var(--line); border-radius: 8px; padding: 7px; }
+  .grid b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .grid small { color: var(--muted); font-size: 12px; }
+  .duoRes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0 18px; }
+  .duoRes > div { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .duoRes .grid { grid-template-columns: repeat(2, 1fr); margin: 8px 0 0; }
+  .winner { font-size: 30px; font-weight: 900; letter-spacing: .12em; }
+  @media (max-width: 600px) {
+    .card { padding: 20px 16px; }
+    .card h1 { font-size: 26px; }
+    .rank { font-size: 70px; }
+    .duoRes { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <video id="video" playsinline muted></video>
+  <canvas id="game"></canvas>
+
+  <div id="status" class="hud" data-s="warn">
+    <div class="label">手勢</div>
+    <div class="row"><span class="dot"></span><span class="text" id="stText">等待手勢</span></div>
+    <div class="sub" id="stSub">把手移到軌道上方，往下拍一下＝點擊</div>
+  </div>
+  <div id="pauseBtn" class="hud" title="暫停（Esc）">⏸</div>
+
+  <div id="menu" class="overlay">
+    <div class="card">
+      <a class="home" href="../">← 遊戲首頁</a>
+      <h1>節拍方塊</h1>
+      <p>方塊順著節拍沿著霓虹軌道衝過來，在它碰到判定線的那一刻點下去，讓小方塊跳上去。</p>
+      <div class="how">
+        <div><span>✋</span><b>鏡頭</b>：手移到想點的軌道上方，<b>快速往下拍一下</b>（像拍桌子）就是點擊。拍完手抬回來再拍下一下，兩隻手都能用。</div>
+        <div><span>⌨️</span><b>鍵盤</b>：單人 D F J K；雙人 P1 A S D F、P2 H J K L（或方向鍵 ← ↓ ↑ →）。觸控螢幕直接點軌道。</div>
+        <div><span>🎯</span>判定分「完美／很好／失誤」，連擊 10、30、50 時分數倍率變成 ×2、×3、×4。</div>
+        <div><span>👥</span>雙人 PK：P1 在畫面左邊、P2 在右邊，譜面相同，比誰分數高。</div>
+      </div>
+      <div id="songList" class="songs"></div>
+      <div id="customPanel" class="custom hidden">
+        <div>音樂檔：<b id="cfName">-</b>　<span id="cfDetect"></span></div>
+        <div>
+          手動 BPM <input type="number" id="cfBpm" min="50" max="240" step="0.1" placeholder="自動" />
+          　第一拍（秒）<input type="number" id="cfPhase" step="0.01" placeholder="自動" />
+          　密度 <select id="cfLevel"><option value="1">簡單</option><option value="2" selected>普通</option><option value="3">困難</option></select>
+          　<button id="cfRegen" class="small">重新產生譜面</button>
+        </div>
+        <div id="cfInfo"></div>
+      </div>
+      <input type="file" id="fileIn" accept="audio/*" hidden />
+      <div class="opts">
+        <label>模式 <select id="modeSel"><option value="solo">單人</option><option value="duo">雙人 PK</option></select></label>
+        <label class="duoOpt">每人軌道 <select id="laneSel"><option value="4">4 條</option><option value="2">2 條（手勢推薦）</option></select></label>
+        <label>方塊速度 <select id="speedSel"><option value="slow">慢</option><option value="normal">標準</option><option value="fast">快</option><option value="xfast">極快</option></select></label>
+        <label>觸發手勢 <select id="gestSel"><option value="slap">往下拍</option><option value="pinch">捏合</option></select></label>
+        <label>手勢靈敏度 <select id="pinchSel"><option value="easy">容易觸發</option><option value="normal">標準</option><option value="strict">不易誤觸</option></select></label>
+      </div>
+      <div class="btns">
+        <button id="camBtn">開啟鏡頭開始</button>
+        <button id="keyBtn" class="alt">用鍵盤／觸控玩</button>
+        <button id="setBtn" class="alt">設定與延遲校正</button>
+      </div>
+      <div id="error"></div>
+      <p style="margin-top:12px;font-size:12px">所有曲子都是瀏覽器即時合成的原創旋律。影像只在本機瀏覽器處理，不會上傳。</p>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay hidden">
+    <div class="card narrow">
+      <h1>設定</h1>
+      <div class="set">
+        <div>
+          <div class="line">音訊延遲偏移 <button class="small alt" id="offMinus">−10</button>
+            <input type="range" id="offRange" min="-250" max="250" step="1" />
+            <button class="small alt" id="offPlus">＋10</button><span class="val" id="offVal">0 ms</span></div>
+          <div class="hint">聲音聽起來比方塊晚就往＋調，比方塊早就往−調。藍牙耳機通常要＋150～250 ms。</div>
+          <div style="margin-top:6px"><button class="small" id="calBtn">自動校正</button></div>
+        </div>
+        <div>
+          <div class="line">鏡頭延遲補償 <select id="lagSel"><option value="0">0 ms</option><option value="30">30 ms</option><option value="60">60 ms</option><option value="90">90 ms</option><option value="120">120 ms</option></select></div>
+          <div class="hint">鏡頭和手部模型需要時間處理影像。用手勢玩時常常判定「偏晚」，就把這個調大；常常「偏早」就調小。</div>
+        </div>
+        <div class="line">音樂音量 <input type="range" id="volRange" min="0" max="1" step="0.05" /><span class="val" id="volVal"></span></div>
+        <label class="line"><input type="checkbox" id="sfxChk" /> 點擊時播放打擊音效</label>
+      </div>
+      <div class="btns"><button id="setClose">完成</button></div>
+    </div>
+  </div>
+
+  <div id="calib" class="overlay hidden">
+    <div class="card narrow">
+      <h1>延遲校正</h1>
+      <p>按「開始」後會有 16 聲「嗒」，<b>跟著聲音</b>按空白鍵（或點下方圓圈）。前 4 拍是預備，不列入計算。請只聽聲音，不要看圓圈。</p>
+      <div class="pulse" id="calPulse">♪</div>
+      <p id="calMsg">準備好就按開始</p>
+      <div class="btns" style="margin-top:12px">
+        <button id="calGo">開始</button>
+        <button id="calApply" style="display:none">套用</button>
+        <button id="calClose" class="alt">返回</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="card narrow">
+      <h1>暫停</h1>
+      <p>按 Esc 或「繼續」回到遊戲。</p>
+      <div class="btns" style="margin-top:16px">
+        <button id="resumeBtn">繼續</button>
+        <button id="restartBtn" class="alt">重新開始</button>
+        <button id="quitBtn" class="alt">回主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="result" class="overlay hidden">
+    <div class="card">
+      <h1 id="rTitle">結算</h1>
+      <div id="rBody"></div>
+      <div class="btns">
+        <button id="againBtn">再玩一次</button>
+        <button id="menuBtn" class="alt">回主選單</button>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+// ===== CDN 版本 =====
+const MP_VER    = "1.2.3";
+const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+/*CORE-START*/
+// ===== 核心邏輯（不碰 DOM，Node 測試會把這段抽出來跑） =====
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- 判定（單位：秒） ----
+const JUDGE = { perfect: 0.050, great: 0.110, miss: 0.160 };
+const POINTS = { perfect: 300, great: 150, miss: 0 };
+// d = 按下時間 − 方塊時間（負的＝太早）；scale 用來放寬手勢模式的判定窗
+function judgeDelta(d, scale = 1) {
+  const a = Math.abs(d), e = 1e-9;
+  if (a <= JUDGE.perfect * scale + e) return "perfect";
+  if (a <= JUDGE.great * scale + e) return "great";
+  if (a <= JUDGE.miss * scale + e) return "miss";   // 太早按到：算失誤並吃掉這個方塊
+  return null;                                       // 離得太遠：當作空按，不影響方塊
+}
+// 方塊過了判定線超過「很好」的範圍還沒被按 → 失誤
+function isLateMiss(noteT, t, scale = 1) { return t - noteT > JUDGE.great * scale + 1e-9; }
+// 找出這條軌道上、判定窗內最早還沒處理的方塊（notes 依時間排序）
+function findTarget(notes, lane, t, scale = 1, from = 0) {
+  const w = JUDGE.miss * scale + 1e-9;
+  for (let i = from; i < notes.length; i++) {
+    const n = notes[i];
+    if (n.t - t > w) break;
+    if (n.done || n.lane !== lane) continue;
+    if (Math.abs(t - n.t) <= w) return n;
+  }
+  return null;
+}
+function multiplierFor(combo) { return combo >= 50 ? 4 : combo >= 30 ? 3 : combo >= 10 ? 2 : 1; }
+function newStats() { return { score: 0, combo: 0, maxCombo: 0, c: { perfect: 0, great: 0, miss: 0 } }; }
+function applyJudge(s, kind) {
+  s.c[kind]++;
+  if (kind === "miss") { s.combo = 0; return 0; }
+  s.combo++;
+  s.maxCombo = Math.max(s.maxCombo, s.combo);
+  const pts = POINTS[kind] * multiplierFor(s.combo);
+  s.score += pts;
+  return pts;
+}
+function accuracy(s) { const n = s.c.perfect + s.c.great + s.c.miss; return n ? (s.c.perfect + s.c.great * 0.6) / n : 0; }
+function rankOf(s) { const a = accuracy(s); return a >= 0.95 ? "S" : a >= 0.88 ? "A" : a >= 0.75 ? "B" : a >= 0.6 ? "C" : "D"; }
+
+// ---- One Euro 濾波器：慢速時強力去抖，快速時跟得上 ----
+class OneEuro {
+  constructor(minCutoff = 1, beta = 0, dCutoff = 1) { this.minCutoff = minCutoff; this.beta = beta; this.dCutoff = dCutoff; this.x = null; this.dx = 0; }
+  static alpha(cut, dt) { const tau = 1 / (2 * Math.PI * cut); return 1 / (1 + tau / dt); }
+  filter(x, dt) {
+    if (this.x == null || !(dt > 0)) { this.x = x; this.dx = 0; return x; }
+    const dx = (x - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCutoff, dt) * (dx - this.dx);
+    const cut = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cut, dt) * (x - this.x);
+    return this.x;
+  }
+  reset() { this.x = null; this.dx = 0; }
+}
+
+// ---- 捏合點擊偵測 ----
+// 比例 = 拇指尖到食指尖距離 ÷ 手掌長（手腕→中指根），與手離鏡頭遠近無關
+const PINCH_PRESETS = {
+  easy:   { close: 0.40, open: 0.55 },
+  normal: { close: 0.32, open: 0.48 },
+  strict: { close: 0.25, open: 0.42 },
+};
+const PINCH_ARM_T = 0.06;     // 張開要維持這麼久，下一次捏合才算數
+const PINCH_CONFIRM_T = 0.03; // 捏合要維持這麼久才確認（單幀雜訊不算）
+const PINCH_MIN_GAP = 0.12;   // 兩次點擊最短間隔
+class PinchTap {
+  constructor(cfg = PINCH_PRESETS.normal) {
+    this.cfg = cfg; this.f = new OneEuro(4, 2, 1);
+    this.state = "open"; this.openT = 0; this.held = 0; this.pendT = 0; this.armed = false; this.lastTap = -1e9; this.r = null;
+  }
+  // 回傳點擊發生的時間（＝第一次低於門檻那一幀，不受確認等待影響），沒有點擊回傳 null
+  update(rawR, dt, now) {
+    const r = this.r = this.f.filter(rawR, dt);
+    const { close, open } = this.cfg;
+    if (this.state === "open") {
+      if (r < close) { this.state = "closing"; this.pendT = now; this.held = 0; this.armed = this.openT >= PINCH_ARM_T - 1e-9; }
+      else this.openT += dt;
+    } else if (this.state === "closing") {
+      if (r >= close) { this.state = "open"; this.openT += dt; }   // 只是一幀雜訊，退回張開
+      else {
+        this.held += dt;
+        if (this.held >= PINCH_CONFIRM_T - 1e-9) {
+          this.state = "closed"; this.openT = 0;
+          if (this.armed && this.pendT - this.lastTap >= PINCH_MIN_GAP - 1e-9) { this.lastTap = this.pendT; return this.pendT; }
+        }
+      }
+    } else if (r > open) { this.state = "open"; this.openT = 0; }
+    return null;
+  }
+}
+
+// ---- 往下拍偵測 ----
+// 把手的高度換算成「幾個手掌長」，速度單位＝手掌長／秒，和手離鏡頭遠近無關
+// go：往下速度超過這個值才算開始拍；drop：這一拍至少要往下移動幾個手掌長
+const SLAP_PRESETS = {
+  easy:   { go: 1.5, drop: 0.2 },
+  normal: { go: 2.2, drop: 0.3 },
+  strict: { go: 3.5, drop: 0.5 },
+};
+const SLAP_REL = 0.3;       // 速度掉到 go 的 30%（或最高速的 40%）以下＝手停住（拍到了）
+const SLAP_ARM_T = 0.05;    // 手要先穩住（不在往下衝）這麼久，才能開始下一拍
+const SLAP_MIN_GAP = 0.15;  // 兩拍最短間隔
+const SLAP_MAX_T = 0.45;    // 往下動超過這麼久還沒停 → 是慢慢移動，不是拍
+class SlapTap {
+  constructor(cfg = SLAP_PRESETS.normal) {
+    this.cfg = cfg; this.f = new OneEuro(5, 2, 1);
+    this.size = null; this.y = null; this.v = 0; this.state = "idle"; this.calmT = 0;
+    this.lastTap = -1e9; this.startY = 0; this.startT = 0; this.peak = 0; this.tHalf = null;
+    this.burst = 0; this.meter = 0; this.last = null;   // 給畫面提示用：目前速度比例、上一下的結果
+  }
+  // s = { y: 手的高度（px，往下為正）, size: 手掌長（px）}；回傳「拍到」的時間，沒拍回傳 null
+  update(s, dt, now) {
+    this.size = this.size == null ? s.size : this.size + (s.size - this.size) * Math.min(1, dt * 2);   // 手掌長慢慢跟，避免拍的時候手腕彎折被當成移動
+    const yn = this.f.filter(s.y / Math.max(1e-6, this.size), dt);
+    if (this.y == null || !(dt > 0)) { this.y = yn; this.baseY = yn; return null; }
+    const y0 = this.y, prevV = this.v;
+    this.y = yn;
+    this.v += ((yn - y0) / dt - this.v) * OneEuro.alpha(20, dt);
+    const v = this.v, { go, drop } = this.cfg, rel = go * SLAP_REL;
+    let out = null;
+    this.meter = clamp(v / go, 0, 1);
+    if (this.state === "idle") {
+      if (v > go && this.calmT >= SLAP_ARM_T - 1e-9) { this.state = "down"; this.startY = Math.min(this.baseY, y0); this.startT = now; this.peak = v; this.tHalf = null; this.burst = 0; }
+      else {
+        if (v < go * 0.5) this.calmT += dt;
+        if (v <= go * 0.15) this.baseY = yn;   // 手停著或往上時記住高度，往下拍的幅度從這裡算起
+        // 有往下動但不夠快：記下來給提示
+        if (v > go * 0.45) this.burst = Math.max(this.burst, v);
+        else if (this.burst > 0 && v < go * 0.3) { this.last = { ok: false, reason: "slow", t: now }; this.burst = 0; }
+      }
+    } else if (this.state === "down") {
+      // 拍到的時間：速度從最高點掉到一半的那一刻（內插到兩幀之間），比「完全停住」少掉濾波器的延遲
+      if (v > this.peak) { this.peak = v; this.tHalf = null; }
+      const half = Math.max(rel, this.peak * 0.5);
+      if (this.tHalf == null && v < half) this.tHalf = now - dt + (prevV > v ? clamp((prevV - half) / (prevV - v), 0, 1) : 1) * dt;
+      if (v < Math.max(rel, this.peak * 0.4)) {   // 明顯減速＝拍到了（不必完全停住）
+        const tHit = this.tHalf ?? now;
+        const bigEnough = yn - this.startY >= drop;
+        if (bigEnough && tHit - this.lastTap >= SLAP_MIN_GAP - 1e-9) { this.lastTap = tHit; out = tHit; }
+        this.last = { ok: bigEnough, reason: bigEnough ? "ok" : "small", t: now };
+        this.state = "idle"; this.calmT = 0;
+      } else if (now - this.startT > SLAP_MAX_T) { this.state = "idle"; this.calmT = 0; this.last = { ok: false, reason: "long", t: now }; }
+    }
+    return out;
+  }
+}
+
+const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+function analyzeHand(lm, toScreen) {
+  const pts = lm.map(toScreen);
+  const palm = d3(lm[0], lm[9]) || 1e-6;
+  const pinch = d3(lm[4], lm[8]) / palm;
+  // 用手掌中心決定軌道：點擊時手指會動，手掌左右幾乎不動，軌道不會在點擊瞬間跳掉
+  const palmC = [0, 5, 9, 13, 17].reduce((a, k) => ({ x: a.x + pts[k].x / 5, y: a.y + pts[k].y / 5 }), { x: 0, y: 0 });
+  // 拍的高度：手掌中心和四個指尖各半（整隻手往下、或甩手腕都抓得到）
+  const tipY = [8, 12, 16, 20].reduce((a, k) => a + pts[k].y / 4, 0);
+  const slapY = palmC.y * 0.35 + tipY * 0.65;   // 指尖權重高一點，甩手腕也容易拍到
+  const palmPx = Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y) || 1e-6;
+  return { pts, pinch, palmC, slapY, palmPx };
+}
+
+// ---- 手的位置 → 軌道（含遲滯，邊界附近不會跳來跳去） ----
+const HAND_GAIN = 1.35;
+function handU(x, x0, x1, gain = HAND_GAIN) { const c = (x0 + x1) / 2, w = x1 - x0; return clamp(0.5 + (x - c) / w * gain, 0, 0.99999); }
+function laneFromX(x, x0, x1, n, gain = HAND_GAIN, prev = null) {
+  const u = handU(x, x0, x1, gain);
+  let lane = Math.floor(u * n);
+  if (prev != null && prev !== lane && prev >= 0 && prev < n) {
+    const m = 0.18 / n;
+    if (u >= prev / n - m && u < (prev + 1) / n + m) lane = prev;
+  }
+  return lane;
+}
+
+// ---- 手部追蹤：依位置配對；左右分邊越過中線 80·S 才換邊 ----
+function matchTracks(tracks, hs, dt, W, S, mk) {
+  const prev = tracks.filter((t) => t.missT < 0.4);
+  const maxJump = 300 * S;
+  let best = { cost: Infinity, pairs: [] };
+  const rec = (hi, used, cost, pairs) => {
+    if (cost >= best.cost) return;
+    if (hi === hs.length) { best = { cost, pairs: [...pairs] }; return; }
+    for (const t of prev) {
+      if (used.has(t)) continue;
+      const d = Math.hypot(t.palm.x - hs[hi].palmC.x, t.palm.y - hs[hi].palmC.y);
+      if (d >= maxJump) continue;
+      used.add(t); pairs.push([hi, t]);
+      rec(hi + 1, used, cost + d, pairs);
+      pairs.pop(); used.delete(t);
+    }
+    rec(hi + 1, used, cost + maxJump, pairs);
+  };
+  rec(0, new Set(), 0, []);
+  for (const [hi, t] of best.pairs) hs[hi].track = t;
+  const next = [];
+  for (const h of hs) {
+    if (!h.track) h.track = Object.assign(mk(), { side: h.palmC.x < W / 2 ? 0 : 1 });
+    const t = h.track, hy = 80 * S;
+    if (t.side === 0 && h.palmC.x > W / 2 + hy) t.side = 1;
+    if (t.side === 1 && h.palmC.x < W / 2 - hy) t.side = 0;
+    t.palm = h.palmC; t.missT = 0;
+    next.push(t);
+  }
+  for (const t of tracks) if (!next.includes(t) && t.missT + dt < 0.4) { t.missT += dt; next.push(t); }
+  return next;
+}
+
+// ---- 作曲：同一份節奏資料同時產生聲音事件與譜面 ----
+const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10] };
+function degMidi(key, scale, deg) { const s = SCALES[scale], o = Math.floor(deg / 7); return key + s[((deg % 7) + 7) % 7] + 12 * o; }
+// 旋律節奏樣板（一小節 16 格，數字＝第幾格）
+const RHYTHMS = {
+  1: [[0, 8], [0, 4, 8], [0, 8, 12], [0, 4, 8, 12], [4, 8, 12], [0, 4, 12]],
+  2: [[0, 4, 6, 8, 12], [0, 3, 6, 8, 12], [0, 4, 8, 10, 12], [0, 2, 4, 8, 12], [2, 6, 8, 12], [0, 6, 8, 12, 14]],
+  3: [[0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 6, 8, 10, 12, 14], [0, 2, 3, 4, 8, 10, 12, 14], [0, 2, 6, 8, 9, 10, 12],
+      [0, 4, 6, 7, 8, 12, 14], [0, 3, 6, 10, 12, 13, 14]],
+};
+const SONGS = [
+  { id: "stroll", name: "霓虹散步", desc: "慢板 lo-fi，熱身用", bpm: 96, level: 1, key: 57, scale: "minor", prog: [0, 5, 2, 6], seed: 1201,
+    lead: "triangle", bass: [[0, 0, 6], [8, 0, 4], [14, 7, 2]],
+    drums: {
+      intro: { kick: "x.......x.......", snare: "................", hat: "o.o.o.o.o.o.o.o." },
+      main:  { kick: "x.......x.x.....", snare: "....x.......x...", hat: "o.o.o.o.o.o.o.o." },
+      outro: { kick: "x...............", snare: "................", hat: "................" },
+    },
+    sections: [["intro", 4], ["A", 8], ["B", 8], ["A", 8], ["outro", 2]] },
+  { id: "circuit", name: "電路脈衝", desc: "中板合成器流行，八分音符為主", bpm: 124, level: 2, key: 50, scale: "dorian", prog: [0, 3, 6, 4], seed: 2402,
+    lead: "square", bass: [[0, 0, 2], [2, 12, 2], [4, 0, 2], [6, 12, 2], [8, 0, 2], [10, 12, 2], [12, 0, 2], [14, 12, 2]],
+    drums: {
+      intro: { kick: "x...x...x...x...", snare: "................", hat: "..x...x...x...x." },
+      main:  { kick: "x...x...x...x...", snare: "....x.......x...", hat: "o.x.o.x.o.x.o.x." },
+      b:     { kick: "x...x...x...x.x.", snare: "....x.......x...", hat: "oox.oox.oox.oox." },
+      outro: { kick: "x...............", snare: "................", hat: "................" },
+    },
+    sections: [["intro", 4], ["A", 8], ["B", 8], ["A", 8], ["B", 8], ["outro", 2]] },
+  { id: "overdrive", name: "超頻衝刺", desc: "快板電子，十六分音符與雙押", bpm: 150, level: 3, key: 52, scale: "minor", prog: [0, 5, 3, 6], seed: 3603,
+    lead: "sawtooth", bass: [[0, 0, 3], [3, 0, 3], [6, 0, 2], [8, 0, 3], [11, 7, 3], [14, 12, 2]],
+    drums: {
+      intro: { kick: "x.......x.......", snare: "................", hat: "x.x.x.x.x.x.x.x." },
+      main:  { kick: "x..x..x...x..x..", snare: "....x.......x...", hat: "xoxoxoxoxoxoxoxo" },
+      b:     { kick: "x...x...x...x...", snare: "....x..o....x.oo", hat: "xoxoxoxoxoxoxoxo" },
+      outro: { kick: "x...............", snare: "................", hat: "................" },
+    },
+    sections: [["intro", 4], ["A", 8], ["B", 8], ["A", 8], ["B", 8], ["outro", 2]] },
+];
+function composeSong(def) {
+  const rng = mulberry32(def.seed);
+  const spb = 60 / def.bpm;
+  const ev = [], motifs = {};
+  const rh = RHYTHMS[def.level];
+  const LO = 7, HI = 14;   // 旋律音域：主音往上一個八度內
+  let prev = 9;
+  const mod7 = (d) => ((d % 7) + 7) % 7;
+  const pickDeg = (chord, strong, last) => {
+    const tones = [0, 2, 4].map((k) => mod7(chord + k));
+    const cands = [];
+    for (let d = LO; d <= HI; d++) {
+      if (last ? mod7(d - chord) === 0 : strong ? tones.includes(mod7(d)) : true) cands.push(d);
+    }
+    let bestD = cands[0], bs = Infinity;
+    for (const d of cands) {
+      const jump = Math.abs(d - prev);
+      const sc = jump + (d === prev ? 1.5 : 0) + (jump > 4 ? 3 : 0) + rng() * 2.2;
+      if (sc < bs) { bs = sc; bestD = d; }
+    }
+    return bestD;
+  };
+  const genBar = (tpl, chord, isEnd) => tpl.map((pos, j) => {
+    const next = j + 1 < tpl.length ? tpl[j + 1] : 16;
+    const deg = pickDeg(chord, pos % 4 === 0, isEnd && j === tpl.length - 1);
+    prev = deg;
+    return { pos, deg, len: Math.min(next - pos, 4) };
+  });
+  // 8 小節樂句：前 4 小節動機 → 重複前 3 小節 → 第 8 小節收尾
+  const makeMotif = () => {
+    const tpls = [0, 1, 2, 3].map(() => rh[Math.floor(rng() * rh.length)]);
+    const bars = tpls.map((tp, b) => genBar(tp, def.prog[b % def.prog.length], false));
+    const ending = genBar(rh[Math.floor(rng() * rh.length)], def.prog[3 % def.prog.length], true);
+    return [...bars, bars[0], bars[1], bars[2], ending];
+  };
+  let bar = 0, leadFrom = null, warmFrom = null;
+  const doubles = [];
+  for (const [name, bars] of def.sections) {
+    const isLead = name === "A" || name === "B";
+    if (isLead && !motifs[name]) motifs[name] = makeMotif();
+    if (isLead && leadFrom == null) leadFrom = bar * 4;
+    if (name === "intro") warmFrom = (bar + bars - 2) * 4;
+    const pat = def.drums[name === "intro" ? "intro" : name === "outro" ? "outro" : name === "B" && def.drums.b ? "b" : "main"];
+    for (let b = 0; b < bars; b++, bar++) {
+      const base = bar * 4, chord = def.prog[b % def.prog.length];
+      for (const inst of ["kick", "snare", "hat"]) {
+        const p = pat[inst] || "";
+        for (let s = 0; s < 16; s++) {
+          const c = p[s];
+          if (c === "x" || c === "o") ev.push({ beat: base + s / 4, inst, vel: c === "x" ? 1 : 0.5 });
+        }
+      }
+      if (isLead && b === bars - 1) {   // 段落最後一小節的小鼓過門
+        for (const s of def.level >= 2 ? [12, 13, 14, 15] : [12, 14]) {
+          if (pat.snare[s] !== "x" && pat.snare[s] !== "o") ev.push({ beat: base + s / 4, inst: "snare", vel: 0.35 + (s - 12) * 0.15 });
+        }
+      }
+      if (name !== "intro" || b >= 2) {
+        for (const [s, iv, len] of def.bass) ev.push({ beat: base + s / 4, inst: "bass", midi: degMidi(def.key - 12, def.scale, chord) + iv, dur: len / 4, vel: 1 });
+        ev.push({ beat: base, inst: "pad", midis: [0, 2, 4].map((k) => degMidi(def.key, def.scale, chord + k)), dur: 4, vel: name === "outro" ? 0.8 : 0.6 });
+      }
+      if (isLead) {
+        for (const nt of motifs[name][b % 8]) {
+          ev.push({ beat: base + nt.pos / 4, inst: "lead", deg: nt.deg, midi: degMidi(def.key, def.scale, nt.deg), dur: nt.len / 4, vel: 1 });
+        }
+        if (def.level >= 2 && name === "B" && b % 2 === 0) doubles.push(base);
+      }
+    }
+  }
+  ev.sort((a, b) => a.beat - b.beat);
+  return { def, bpm: def.bpm, spb, events: ev, totalBeats: bar * 4, leadFrom, warmFrom, doubles, lo: LO, hi: HI };
+}
+const MIN_LANE_GAP_BEATS = 0.5;  // 同一條軌道兩個方塊至少隔半拍
+function buildChart(song) {
+  const raw = [];
+  const laneOfDeg = (d) => clamp(Math.floor((d - song.lo) / 2), 0, 3);   // 音高越高，軌道越右
+  for (const e of song.events) {
+    if (e.inst === "lead") raw.push({ beat: e.beat, lane: laneOfDeg(e.deg), src: "lead" });
+    else if (e.inst === "kick" && song.warmFrom != null && e.beat >= song.warmFrom && e.beat < song.leadFrom && e.beat % 2 === 0) {
+      raw.push({ beat: e.beat, lane: e.beat % 4 === 0 ? 1 : 2, src: "kick" });   // 前奏最後兩小節：跟著大鼓暖身
+    }
+  }
+  for (const b of song.doubles) {   // 副歌的雙押：和大鼓同時落下
+    const l = raw.find((n) => n.beat === b && n.src === "lead");
+    if (l) raw.push({ beat: b, lane: 3 - l.lane, src: "kick" });
+  }
+  raw.sort((a, b) => a.beat - b.beat || (a.src === "lead" ? -1 : 1));
+  const lastAt = [-9, -9, -9, -9], out = [];
+  for (const n of raw) {
+    const busy = new Set(out.filter((o) => o.beat === n.beat).map((o) => o.lane));
+    const ok = (l) => l >= 0 && l < 4 && !busy.has(l) && n.beat - lastAt[l] >= MIN_LANE_GAP_BEATS - 1e-9;
+    let lane = n.lane;
+    if (!ok(lane)) { lane = [lane + 1, lane - 1, lane + 2, lane - 2, lane + 3, lane - 3].find(ok); if (lane == null) continue; }
+    lastAt[lane] = n.beat;
+    out.push({ beat: n.beat, t: n.beat * song.spb, lane, src: n.src });
+  }
+  return out;
+}
+// 4 軌譜面 → 2 軌（雙人每人兩條時用），同軌太近的丟掉
+function foldChart(notes, n = 2, minGap = 0.22) {
+  const k = 4 / n, last = Array(n).fill(-9), out = [];
+  for (const nt of [...notes].sort((a, b) => a.t - b.t)) {
+    const lane = Math.min(n - 1, Math.floor(nt.lane / k));
+    if (nt.t - last[lane] < minGap - 1e-9) continue;
+    last[lane] = nt.t;
+    out.push({ ...nt, lane });
+  }
+  return out;
+}
+
+// ---- 自己的音樂檔：能量 onset 偵測 → BPM → 譜面 ----
+function onsetEnvelope(x, sr) {
+  const hop = Math.max(1, Math.round(sr * 0.01)), win = hop * 2;
+  const n = Math.max(0, Math.floor((x.length - win) / hop) + 1);
+  const e = new Float32Array(n), flux = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0; const o = i * hop;
+    for (let j = 0; j < win; j++) { const v = x[o + j]; s += v * v; }
+    e[i] = Math.log1p(1000 * s / win);
+  }
+  for (let i = 1; i < n; i++) flux[i] = Math.max(0, e[i] - e[i - 1]);
+  // 能量上升出現在「視窗剛涵蓋到聲音」那一格，往後校正 1.5 格對齊真正的起音
+  return { flux, hopSec: hop / sr, corr: (win - hop / 2) / sr };
+}
+function pickOnsets(env, sens = 1) {
+  const { flux, hopSec, corr } = env, n = flux.length;
+  const w = Math.max(1, Math.round(0.25 / hopSec));
+  const pre = new Float64Array(n + 1);
+  let mx = 0;
+  for (let i = 0; i < n; i++) { pre[i + 1] = pre[i] + flux[i]; mx = Math.max(mx, flux[i]); }
+  const out = [];
+  for (let i = 2; i < n - 2; i++) {
+    const v = flux[i];
+    if (v <= 0 || v < flux[i - 1] || v < flux[i + 1] || v < flux[i - 2] || v < flux[i + 2]) continue;
+    const a = Math.max(0, i - w), b = Math.min(n, i + w + 1);
+    const mean = (pre[b] - pre[a]) / (b - a);
+    if (v < mean * 1.6 / sens + mx * 0.04) continue;
+    const t = i * hopSec + corr, last = out[out.length - 1];
+    if (last && t - last.t < 0.09) { if (v > last.s) { last.t = t; last.s = v; } continue; }
+    out.push({ t, s: v });
+  }
+  return out;
+}
+function estimateBpm(env, lo = 70, hi = 180) {
+  const { flux, hopSec } = env, n = flux.length;
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += flux[i];
+  mean /= n || 1;
+  const f = Float32Array.from(flux, (v) => v - mean);
+  let zero = 0;
+  for (let i = 0; i < n; i++) zero += f[i] * f[i];
+  zero /= n || 1;
+  const minL = Math.max(1, Math.floor(60 / hi / hopSec)), maxL = Math.ceil(60 / lo / hopSec);
+  const ac = [];
+  for (let L = minL - 1; L <= maxL + 1; L++) {
+    let s = 0;
+    for (let i = 0; i + L < n; i++) s += f[i] * f[i + L];
+    ac[L] = s / Math.max(1, n - L);
+  }
+  let best = minL, bestS = -Infinity;
+  for (let L = minL; L <= maxL; L++) {
+    const bpm = 60 / (L * hopSec);
+    const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120), 2));   // 偏好 120 附近，避免抓成一半或兩倍
+    const sc = ac[L] * prior;
+    if (sc > bestS) { bestS = sc; best = L; }
+  }
+  let Lr = best;
+  const a = ac[best - 1], b = ac[best], c = ac[best + 1], den = a - 2 * b + c;
+  if (den < 0) Lr = best + 0.5 * (a - c) / den;
+  return { bpm: 60 / (Lr * hopSec), conf: zero > 0 ? clamp(b / zero, 0, 1) : 0 };
+}
+function estimatePhase(env, bpm) {
+  const { flux, hopSec, corr } = env, n = flux.length, P = 60 / bpm / hopSec;
+  let best = 0, bs = -1;
+  for (let ph = 0; ph < P; ph++) {
+    let s = 0;
+    for (let k = 0; ; k++) {
+      const i = Math.round(ph + k * P);
+      if (i >= n) break;
+      s += flux[i] + 0.5 * ((flux[i - 1] || 0) + (flux[i + 1] || 0));
+    }
+    if (s > bs) { bs = s; best = ph; }
+  }
+  return best * hopSec + corr;
+}
+function chartFromOnsets(onsets, opt = {}) {
+  const level = opt.level || 2;
+  let cand;
+  if (opt.bpm) {
+    const beat = 60 / opt.bpm, step = beat / [1, 1, 2, 4][level], tol = Math.min(0.07, step * 0.45);
+    const phase = opt.phase || 0, byK = new Map();
+    for (const o of onsets) {
+      const k = Math.round((o.t - phase) / step), gt = phase + k * step;
+      if (gt < 0 || Math.abs(gt - o.t) > tol) continue;
+      const p = byK.get(k);
+      if (!p || o.s > p.s) byK.set(k, { t: gt, s: o.s });
+    }
+    cand = [...byK.values()];
+  } else cand = onsets.map((o) => ({ t: o.t, s: o.s }));
+  const minGap = [0, 0.42, 0.24, 0.13][level], minStart = opt.minStart ?? 1.0;
+  const kept = [];
+  for (const c of [...cand].sort((a, b) => b.s - a.s)) {   // 強的先留
+    if (c.t < minStart) continue;
+    if (kept.some((k) => Math.abs(k.t - c.t) < minGap - 1e-9)) continue;
+    kept.push(c);
+  }
+  kept.sort((a, b) => a.t - b.t);
+  const rng = mulberry32(opt.seed || 7);
+  let lane = 1, lastT = -9;
+  return kept.map((c) => {
+    lane = c.t - lastT < 0.3 ? (lane + 1 + Math.floor(rng() * 3)) % 4 : Math.floor(rng() * 4);
+    lastT = c.t;
+    return { t: c.t, lane, beat: opt.bpm ? (c.t - (opt.phase || 0)) / (60 / opt.bpm) : null, src: "onset" };
+  });
+}
+/*CORE-END*/
+
+// ===== DOM =====
+const $ = (id) => document.getElementById(id);
+const video = $("video"), cv = $("game"), g = cv.getContext("2d");
+const menu = $("menu"), errBox = $("error");
+const camBtn = $("camBtn"), keyBtn = $("keyBtn");
+const FONT = `"Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif`;
+
+let W = innerWidth, H = innerHeight, DPR = 1, S = 1;
+let stars = [];
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+  S = Math.max(0.6, Math.min(W, H) / 800);
+  cv.width = W * DPR; cv.height = H * DPR;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  stars = [];
+  for (let i = 0; i < 90; i++) stars.push({ x: Math.random() * W, y: Math.random() * H * 0.5, r: Math.random() * 1.4 + 0.3, p: Math.random() * 6 });
+}
+addEventListener("resize", resize);
+resize();
+
+// ===== 設定 =====
+const SPEEDS = { slow: 2.0, normal: 1.5, fast: 1.15, xfast: 0.9 };
+const SET_KEY = "handrhythm-settings";
+const settings = { offset: 0, handLag: 60, vol: 0.8, hitSfx: true, speed: "normal", pinch: "normal", mode: "solo", lanes: 4, song: "stroll", gesture: "slap" };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SET_KEY) || "{}")); } catch {}
+function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {} }
+
+// ===== 音訊 =====
+let actx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null, delayIn = null;
+function audio() {
+  if (!actx) {
+    try {
+      actx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+      const comp = actx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.ratio.value = 4;
+      master = actx.createGain(); master.gain.value = 0.9;
+      master.connect(comp).connect(actx.destination);
+      musicBus = actx.createGain(); musicBus.gain.value = settings.vol; musicBus.connect(master);
+      sfxBus = actx.createGain(); sfxBus.gain.value = 0.5; sfxBus.connect(master);
+      // 旋律用的回音
+      delayIn = actx.createGain(); delayIn.gain.value = 0.22;
+      const dl = actx.createDelay(1), fb = actx.createGain(), lp = actx.createBiquadFilter();
+      dl.delayTime.value = 0.3; fb.gain.value = 0.3; lp.type = "lowpass"; lp.frequency.value = 2200;
+      delayIn.connect(dl); dl.connect(lp).connect(fb).connect(dl); lp.connect(musicBus);
+      noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch { actx = null; }
+  }
+  if (actx?.state === "suspended" && !game.paused) actx.resume();
+  return actx;
+}
+function audioNow() { return actx ? actx.currentTime : performance.now() / 1000; }
+const outLat = () => (actx ? (actx.outputLatency || 0) : 0);
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+function envGain(when, peak, attack, decay, dest) {
+  const v = actx.createGain();
+  v.gain.setValueAtTime(0.0001, when);
+  v.gain.exponentialRampToValueAtTime(peak, when + attack);
+  v.gain.exponentialRampToValueAtTime(0.0001, when + attack + decay);
+  v.connect(dest);
+  return v;
+}
+function noiseHit(when, vol, type, freq, q, decay, dest) {
+  const s = actx.createBufferSource(), f = actx.createBiquadFilter();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  s.connect(f).connect(envGain(when, vol, 0.002, decay, dest));
+  s.start(when, Math.random() * 0.5); s.stop(when + decay + 0.05);
+}
+const INST = {
+  kick(e, when, dest) {
+    const o = actx.createOscillator();
+    o.frequency.setValueAtTime(155, when); o.frequency.exponentialRampToValueAtTime(42, when + 0.13);
+    o.connect(envGain(when, 0.9 * e.vel, 0.003, 0.34, dest)); o.start(when); o.stop(when + 0.4);
+  },
+  snare(e, when, dest) {
+    noiseHit(when, 0.38 * e.vel, "bandpass", 1900, 0.7, 0.16, dest);
+    const o = actx.createOscillator(); o.type = "triangle"; o.frequency.value = 190;
+    o.connect(envGain(when, 0.22 * e.vel, 0.002, 0.09, dest)); o.start(when); o.stop(when + 0.12);
+  },
+  hat(e, when, dest) { noiseHit(when, 0.11 * e.vel, "highpass", 7500, 0.8, e.vel > 0.8 ? 0.07 : 0.035, dest); },
+  bass(e, when, dest, def, spb) {
+    const o = actx.createOscillator(), f = actx.createBiquadFilter(), v = actx.createGain(), end = when + e.dur * spb * 0.92;
+    o.type = "sawtooth"; o.frequency.value = mtof(e.midi);
+    f.type = "lowpass"; f.Q.value = 5; f.frequency.setValueAtTime(900, when); f.frequency.exponentialRampToValueAtTime(220, when + 0.18);
+    v.gain.setValueAtTime(0.0001, when); v.gain.exponentialRampToValueAtTime(0.26, when + 0.01);
+    v.gain.setValueAtTime(0.26, Math.max(when + 0.011, end - 0.04)); v.gain.exponentialRampToValueAtTime(0.0001, end);
+    o.connect(f).connect(v).connect(dest); o.start(when); o.stop(end + 0.02);
+  },
+  pad(e, when, dest, def, spb) {
+    const dur = e.dur * spb, f = actx.createBiquadFilter(), v = actx.createGain();
+    f.type = "lowpass"; f.frequency.value = 1300;
+    v.gain.setValueAtTime(0.0001, when); v.gain.exponentialRampToValueAtTime(0.05 * e.vel, when + 0.25);
+    v.gain.setValueAtTime(0.05 * e.vel, when + dur - 0.3); v.gain.exponentialRampToValueAtTime(0.0001, when + dur + 0.1);
+    f.connect(v).connect(dest);
+    for (const m of e.midis) for (const det of [-9, 9]) {
+      const o = actx.createOscillator(); o.type = "sawtooth"; o.frequency.value = mtof(m); o.detune.value = det;
+      o.connect(f); o.start(when); o.stop(when + dur + 0.15);
+    }
+  },
+  lead(e, when, dest, def, spb) {
+    const o = actx.createOscillator(), f = actx.createBiquadFilter(), dur = Math.max(0.08, e.dur * spb * 0.9);
+    o.type = def.lead; o.frequency.value = mtof(e.midi);
+    f.type = "lowpass"; f.frequency.value = def.lead === "triangle" ? 4000 : 2600;
+    const peak = def.lead === "triangle" ? 0.2 : 0.075;
+    const v = envGain(when, peak, 0.005, dur, dest);
+    o.connect(f).connect(v); v.connect(delayIn); o.start(when); o.stop(when + dur + 0.05);
+  },
+};
+function tone(freq, dur, type = "sine", vol = 0.2, when = null) {
+  const a = audio(); if (!a) return;
+  const t = when ?? a.currentTime;
+  const o = a.createOscillator(); o.type = type; o.frequency.value = freq;
+  o.connect(envGain(t, vol, 0.003, dur, sfxBus)); o.start(t); o.stop(t + dur + 0.05);
+}
+const sfx = {
+  hit: (kind) => { if (settings.hitSfx) tone(kind === "perfect" ? 1320 : 990, 0.06, "triangle", 0.12); },
+  miss: () => tone(140, 0.12, "sawtooth", 0.05),
+  tick: (when) => tone(880, 0.08, "sine", 0.18, when),
+  go: (when) => tone(1320, 0.18, "triangle", 0.18, when),
+};
+
+// ===== 歌曲 =====
+const SONG_DATA = SONGS.map((def) => { const comp = composeSong(def); return { id: def.id, def, comp, chart: buildChart(comp), bpm: def.bpm, endT: comp.totalBeats * comp.spb + 1.2 }; });
+let custom = null;   // 載入的音樂檔
+function currentSong() { return settings.song === "custom" ? custom?.song || null : SONG_DATA.find((s) => s.id === settings.song) || SONG_DATA[0]; }
+const bestKey = (id) => `handrhythm-best-${id}`;
+const getBest = (id) => { try { return Number(localStorage.getItem(bestKey(id))) || 0; } catch { return 0; } };
+
+// ===== 遊戲狀態 =====
+const game = { mode: "menu", input: null, duo: false, lanes: 4, song: null, startAt: 0, lat: 0, approach: 1.5, scale: 1,
+  paused: false, pausedAt: 0, sched: 0, run: null, src: null, total: 0, endAt: 0 };
+const LANE_COLORS = ["#00e5ff", "#b47cff", "#ffb547", "#7cff6b"];
+const mkPlayer = (i) => ({ idx: i, name: `P${i + 1}`, color: i ? "#ff3df2" : "#00e5ff", notes: [], scan: 0, ...newStats(),
+  flash: [0, 0, 0, 0], judge: null, jumper: { from: 1.5, to: 1.5, k: 1 }, parts: [] });
+const players = [mkPlayer(0), mkPlayer(1)];
+const activePlayers = () => (game.duo ? players : [players[0]]);
+const songTime = () => audioNow() - game.startAt - game.lat;
+const songTimeAtPerf = (perfMs) => songTime() - Math.max(0, performance.now() - perfMs) / 1000;
+
+function regionOf(p) { return game.duo ? (p.idx ? [W / 2, W] : [0, W / 2]) : [0, W]; }
+function geomOf(p) {
+  const [x0, x1] = regionOf(p);
+  const wB = Math.min((x1 - x0) * (game.duo ? 0.86 : 0.62), H * (game.duo ? 0.82 : 1.0));
+  return { x0, x1, cx: (x0 + x1) / 2, wB, hy: H * 0.13, jy: H * 0.8, n: game.lanes };
+}
+const PERSP = 3.2, S1 = 1 / (1 + PERSP), ZMIN = -0.16;
+function proj(G, z, u) {
+  const s = 1 / (1 + PERSP * Math.max(z, ZMIN));
+  const f = (s - S1) / (1 - S1);
+  return { x: G.cx + (u - 0.5) * G.wB * (0.1 + 0.9 * f), y: G.hy + (G.jy - G.hy) * f, f };
+}
+
+// ===== 開始／結束 =====
+function startSong() {
+  const song = currentSong();
+  if (!song) { showError("還沒有譜面", "請先載入音樂檔，或選一首內建曲子。"); return; }
+  audio();
+  stopMusic();
+  game.song = song;
+  game.duo = settings.mode === "duo";
+  game.lanes = game.duo ? Number(settings.lanes) || 4 : 4;
+  const chart = game.lanes === 2 ? foldChart(song.chart, 2) : song.chart;
+  for (const p of players) {
+    Object.assign(p, newStats(), { notes: chart.map((n) => ({ t: n.t, lane: n.lane, done: false, res: null })), scan: 0,
+      flash: [0, 0, 0, 0], judge: null, jumper: { from: (game.lanes - 1) / 2, to: (game.lanes - 1) / 2, k: 1 }, parts: [] });
+  }
+  game.total = chart.length;
+  game.approach = SPEEDS[settings.speed] || 1.5;
+  game.scale = game.input === "hand" ? 1.3 : 1;
+  game.lat = outLat() + settings.offset / 1000;
+  game.startAt = audioNow() + 3.2;
+  game.endAt = 0;
+  game.sched = 0;
+  if (actx) {
+    game.run = actx.createGain(); game.run.connect(musicBus);
+    for (let i = 3; i >= 1; i--) sfx.tick(game.startAt - i);
+    if (song.custom) {
+      game.src = actx.createBufferSource(); game.src.buffer = song.buffer; game.src.connect(game.run); game.src.start(game.startAt);
+    }
+  }
+  for (const t of tracks) t.tap = makeTap();
+  game.mode = "play"; game.paused = false;
+  document.body.classList.toggle("duo", game.duo);
+  document.body.classList.add("playing");
+  document.body.classList.toggle("hand", game.input === "hand");
+  for (const id of ["menu", "result", "pause", "settings", "calib"]) $(id).classList.add("hidden");
+}
+function stopMusic(fade = 0) {
+  if (game.run && actx) {
+    const r = game.run, t = actx.currentTime;
+    r.gain.setValueAtTime(r.gain.value, t);
+    r.gain.linearRampToValueAtTime(0, t + Math.max(0.02, fade));
+    setTimeout(() => { try { r.disconnect(); } catch {} }, fade * 1000 + 100);
+  }
+  if (game.src) { try { game.src.stop(actx.currentTime + fade + 0.05); } catch {} }
+  game.run = null; game.src = null;
+}
+function scheduleMusic() {
+  const song = game.song;
+  if (!actx || !game.run || !song || song.custom) return;
+  const { events, spb, def } = song.comp;
+  const now = actx.currentTime, horizon = now + 0.3;
+  while (game.sched < events.length) {
+    const e = events[game.sched], when = game.startAt + e.beat * spb;
+    if (when > horizon) break;
+    if (when >= now - 0.03) INST[e.inst](e, Math.max(when, now), game.run, def, spb);
+    game.sched++;
+  }
+}
+function finishSong() {
+  game.mode = "result";
+  stopMusic(1.2);
+  document.body.classList.remove("playing", "hand");
+  const sid = game.song.id;
+  const ps = activePlayers();
+  let html = "";
+  const statGrid = (p, best) => `
+      <div><b style="color:#7cff6b">${p.c.perfect}</b><small>完美</small></div>
+      <div><b style="color:#00e5ff">${p.c.great}</b><small>很好</small></div>
+      <div><b style="color:#ff4d6d">${p.c.miss}</b><small>失誤</small></div>
+      <div><b>${p.maxCombo}</b><small>最大連擊</small></div>
+      <div><b>${(accuracy(p) * 100).toFixed(1)}%</b><small>準確率</small></div>
+      ${best != null ? `<div><b>${best.toLocaleString()}</b><small>最佳紀錄</small></div>` : `<div><b>${p.score.toLocaleString()}</b><small>分數</small></div>`}`;
+  const rankColor = { S: "#ffb547", A: "#7cff6b", B: "#00e5ff", C: "#b47cff", D: "#ff4d6d" };
+  const fcText = (p) => (p.c.miss === 0 && p.c.perfect + p.c.great > 0 ? (p.c.great === 0 ? "全部完美！" : "全連擊！") : "");
+  if (!game.duo) {
+    const p = players[0], prev = getBest(sid), isBest = p.score > prev;
+    if (isBest) { try { localStorage.setItem(bestKey(sid), String(p.score)); } catch {} }
+    const r = rankOf(p);
+    $("rTitle").textContent = game.song.name || game.song.def?.name || "結算";
+    html = `<div class="rank" style="color:${rankColor[r]}">${r}</div>
+      <div class="bigScore">${p.score.toLocaleString()}</div>
+      <div class="fc">${isBest && p.score > 0 ? "新紀錄！ " : ""}${fcText(p)}</div>
+      <div class="grid">${statGrid(p, Math.max(prev, p.score))}</div>`;
+  } else {
+    const [a, b] = ps;
+    const win = a.score === b.score ? null : a.score > b.score ? a : b;
+    $("rTitle").textContent = "雙人 PK 結果";
+    html = `<div class="winner" style="color:${win ? win.color : "#e2e8ff"}">${win ? `${win.name} 獲勝！` : "平手！"}</div>
+      <div class="duoRes">${ps.map((p) => { const r = rankOf(p); return `<div style="border-color:${p.color}">
+        <div style="color:${p.color};font-weight:800;letter-spacing:.12em">${p.name}</div>
+        <div class="rank" style="font-size:64px;color:${rankColor[r]}">${r}</div>
+        <div class="bigScore" style="font-size:32px;color:${p.color}">${p.score.toLocaleString()}</div>
+        <div class="fc">${fcText(p)}</div>
+        <div class="grid">${statGrid(p, null)}</div></div>`; }).join("")}</div>`;
+  }
+  $("rBody").innerHTML = html;
+  setTimeout(() => { if (game.mode === "result") $("result").classList.remove("hidden"); }, 900);
+}
+function toMenu() {
+  stopMusic(0.2);
+  game.mode = "menu"; game.paused = false;
+  if (actx?.state === "suspended") actx.resume();
+  document.body.classList.remove("playing", "hand", "duo");
+  for (const id of ["result", "pause"]) $(id).classList.add("hidden");
+  menu.classList.remove("hidden");
+  renderSongs();
+}
+function pauseGame() {
+  if (game.mode !== "play" || game.paused) return;
+  game.paused = true; game.pausedAt = audioNow();
+  actx?.suspend();
+  $("pause").classList.remove("hidden");
+}
+async function resumeGame() {
+  if (!game.paused) return;
+  $("pause").classList.add("hidden");
+  if (actx) await actx.resume();
+  game.startAt += audioNow() - game.pausedAt;   // 有 AudioContext 時暫停期間時間不動，這裡等於 0
+  game.paused = false;
+}
+
+// ===== 判定 =====
+const JUDGE_TEXT = { perfect: ["完美", "#7cff6b"], great: ["很好", "#00e5ff"], miss: ["失誤", "#ff4d6d"] };
+function press(p, lane, t) {
+  if (game.mode !== "play" || game.paused || lane == null || lane < 0 || lane >= game.lanes) return;
+  p.flash[lane] = 1;
+  const n = findTarget(p.notes, lane, t, game.scale, p.scan);
+  if (!n) return;
+  const kind = judgeDelta(t - n.t, game.scale);
+  if (!kind) return;
+  n.done = true; n.res = kind;
+  resolve(p, n, kind, t - n.t);
+}
+function resolve(p, n, kind, delta = null) {
+  applyJudge(p, kind);
+  p.judge = { kind, life: 1, delta };
+  if (kind === "miss") { sfx.miss(); return; }
+  sfx.hit(kind);
+  const j = p.jumper, cur = j.from + (j.to - j.from) * Math.min(1, j.k);
+  p.jumper = { from: cur, to: n.lane, k: 0 };
+  const G = geomOf(p), pt = proj(G, 0, (n.lane + 0.5) / G.n);
+  const col = game.duo ? p.color : LANE_COLORS[n.lane];
+  for (let i = 0; i < (kind === "perfect" ? 18 : 10); i++) {
+    const a = -Math.PI * Math.random(), sp = (120 + Math.random() * 320) * S;
+    p.parts.push({ x: pt.x, y: pt.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, col });
+  }
+  p.parts.push({ ring: true, x: pt.x, y: pt.y, life: 1, col });
+}
+function scanMisses(t) {
+  for (const p of activePlayers()) {
+    while (p.scan < p.notes.length && p.notes[p.scan].done) p.scan++;
+    for (let i = p.scan; i < p.notes.length; i++) {
+      const n = p.notes[i];
+      if (n.t > t) break;
+      if (!n.done && isLateMiss(n.t, t, game.scale)) { n.done = true; n.res = "miss"; resolve(p, n, "miss"); }
+    }
+  }
+}
+
+// ===== 鍵盤／觸控 =====
+const KEYMAP_SOLO = { KeyD: [0, 0], KeyF: [0, 1], KeyJ: [0, 2], KeyK: [0, 3] };
+const KEYMAP_DUO = { KeyA: [0, 0], KeyS: [0, 1], KeyD: [0, 2], KeyF: [0, 3], KeyH: [1, 0], KeyJ: [1, 1], KeyK: [1, 2], KeyL: [1, 3],
+  ArrowLeft: [1, 0], ArrowDown: [1, 1], ArrowUp: [1, 2], ArrowRight: [1, 3] };
+addEventListener("keydown", (e) => {
+  if (!$("calib").classList.contains("hidden") && (e.code === "Space" || e.code === "Enter")) { e.preventDefault(); if (!e.repeat) calTap(e.timeStamp); return; }
+  if (e.code === "Escape" || e.code === "KeyP") {
+    if (game.mode === "play") { e.preventDefault(); game.paused ? resumeGame() : pauseGame(); }
+    return;
+  }
+  if (game.mode !== "play" || game.paused) return;
+  const m = (game.duo ? KEYMAP_DUO : KEYMAP_SOLO)[e.code];
+  if (!m) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const t = songTimeAtPerf(e.timeStamp);
+  const lane = game.lanes === 2 ? m[1] >> 1 : m[1];
+  press(players[game.duo ? m[0] : 0], lane, t);
+});
+cv.addEventListener("pointerdown", (e) => {
+  if (game.mode !== "play" || game.paused) return;
+  const p = players[game.duo && e.clientX >= W / 2 ? 1 : 0];
+  const G = geomOf(p);
+  const u = (e.clientX - (G.cx - G.wB / 2)) / G.wB;
+  press(p, clamp(Math.floor(u * G.n), 0, G.n - 1), songTimeAtPerf(e.timeStamp));
+});
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
+/*VIS*/document.addEventListener("visibilitychange", () => { if (document.hidden) pauseGame(); });
+
+// ===== 手部偵測 =====
+let mp = null, landmarker = null, lastVideoTime = -1, lastDet = 0;
+let tracks = [], hands = [], nextTrackId = 1, noHandT = 0;
+function toScreen(lm) {
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh);
+  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: W - (lm.x * vw * s + ox), y: lm.y * vh * s + oy };   // 鏡像
+}
+function makeTap() {
+  return settings.gesture === "pinch" ? new PinchTap(PINCH_PRESETS[settings.pinch] || PINCH_PRESETS.normal)
+    : new SlapTap(SLAP_PRESETS[settings.pinch] || SLAP_PRESETS.normal);
+}
+const tapSample = (h) => (settings.gesture === "pinch" ? h.pinch : { y: h.slapY, size: h.palmPx });
+const tapActive = (tap) => (tap instanceof SlapTap ? tap.state === "down" : tap.state !== "open");
+const mkTrack = () => ({ id: nextTrackId++, fx: new OneEuro(1.5, 0.008), fy: new OneEuro(1.5, 0.008),
+  tap: makeTap(), lane: null, strokeLane: null, u: 0.5, x: 0, y: 0, missT: 0, side: 0, tapFx: 0 });
+function processHands(res, nowMs) {
+  const dt = lastDet ? clamp((nowMs - lastDet) / 1000, 1 / 120, 0.2) : 1 / 30;
+  lastDet = nowMs;
+  let hs = (res?.landmarks || []).map((lm) => analyzeHand(lm, toScreen));
+  hs = hs.filter((h, i) => !hs.some((o, j) => j < i && Math.hypot(o.palmC.x - h.palmC.x, o.palmC.y - h.palmC.y) < 40 * S));
+  tracks = matchTracks(tracks, hs, dt, W, S, mkTrack);
+  for (const h of hs) {
+    const t = h.track, p = game.duo ? players[t.side] : players[0];
+    const [x0, x1] = regionOf(p);
+    t.x = t.fx.filter(h.palmC.x, dt); t.y = t.fy.filter(h.palmC.y, dt);
+    t.u = handU(t.x, x0, x1);
+    t.lane = laneFromX(t.x, x0, x1, game.lanes, HAND_GAIN, t.lane);
+    t.p = p; t.pts = h.pts;
+    const wasActive = tapActive(t.tap);
+    const tdt = t.seenAt ? clamp((nowMs - t.seenAt) / 1000, 1 / 120, 0.2) : dt;   // 快拍時手可能有幾幀沒抓到，用這隻手自己的間隔算速度
+    t.seenAt = nowMs;
+    const tapAt = t.tap.update(tapSample(h), tdt, nowMs / 1000);
+    if (!wasActive && tapActive(t.tap)) t.strokeLane = t.lane;   // 記住開始拍時的軌道（往下拍時手可能稍微偏）
+    if (tapAt != null) {
+      t.tapFx = 1;
+      press(p, t.strokeLane ?? t.lane, songTimeAtPerf(tapAt * 1000) - settings.handLag / 1000);
+    }
+    if (!tapActive(t.tap)) t.strokeLane = null;
+  }
+  hands = hs;
+}
+
+// ===== 繪圖 =====
+function drawBackground(t, now) {
+  const song = game.song;
+  const spb = game.mode === "play" && song?.bpm ? 60 / song.bpm : 0.6;
+  const beatPh = game.mode === "play" && t >= 0 ? ((t - (song?.phase || 0)) / spb) % 1 : 0.5;
+  const pulse = Math.exp(-Math.max(0, beatPh) * 5);
+  if (game.input !== "hand") {
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#04040d"); bg.addColorStop(0.5, "#0b0820"); bg.addColorStop(1, "#05060f");
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#cfd8ff";
+    for (const s of stars) { g.globalAlpha = 0.3 + 0.3 * Math.sin(now * 1.5 + s.p); g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill(); }
+    g.globalAlpha = 1;
+  }
+  // 地平線光暈隨節拍跳動
+  const glow = g.createRadialGradient(W / 2, H * 0.13, 0, W / 2, H * 0.13, Math.max(W, H) * 0.6);
+  glow.addColorStop(0, `rgba(180,124,255,${0.18 + pulse * 0.16})`); glow.addColorStop(1, "rgba(180,124,255,0)");
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  return pulse;
+}
+function quad(a, b, c, d) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.lineTo(d.x, d.y); g.closePath(); }
+function drawHighway(p, t, pulse, dt) {
+  const G = geomOf(p), n = G.n;
+  const base = game.duo ? p.color : "#b47cff";
+  // 路面
+  quad(proj(G, 1, 0), proj(G, 1, 1), proj(G, ZMIN, 1), proj(G, ZMIN, 0));
+  const road = g.createLinearGradient(0, G.hy, 0, H);
+  road.addColorStop(0, "rgba(10,8,30,.2)"); road.addColorStop(1, game.input === "hand" ? "rgba(10,8,30,.55)" : "rgba(14,10,40,.92)");
+  g.fillStyle = road; g.fill();
+  // 按下時的軌道亮光
+  for (let l = 0; l < n; l++) {
+    p.flash[l] = Math.max(0, p.flash[l] - dt * 5);
+    if (p.flash[l] <= 0) continue;
+    quad(proj(G, 0.6, l / n), proj(G, 0.6, (l + 1) / n), proj(G, 0, (l + 1) / n), proj(G, 0, l / n));
+    const col = game.duo ? p.color : LANE_COLORS[l];
+    const gr = g.createLinearGradient(0, proj(G, 0.6, 0).y, 0, G.jy);
+    gr.addColorStop(0, col + "00"); gr.addColorStop(1, col + Math.round(p.flash[l] * 90).toString(16).padStart(2, "0"));
+    g.fillStyle = gr; g.fill();
+  }
+  // 節拍線
+  const song = game.song;
+  if (song?.bpm) {
+    const spb = 60 / song.bpm, ph = song.phase || 0;
+    const b0 = Math.ceil((t - ph) / spb), b1 = Math.floor((t + game.approach - ph) / spb);
+    for (let b = Math.max(b0, 0); b <= b1; b++) {
+      const z = (ph + b * spb - t) / game.approach, a = proj(G, z, 0), c = proj(G, z, 1);
+      g.strokeStyle = b % 4 === 0 ? `rgba(255,255,255,${0.22 * a.f + 0.04})` : `rgba(255,255,255,${0.09 * a.f + 0.02})`;
+      g.lineWidth = b % 4 === 0 ? 2 : 1;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(c.x, c.y); g.stroke();
+    }
+  }
+  // 軌道分隔線
+  g.lineWidth = 1.5;
+  for (let l = 0; l <= n; l++) {
+    const a = proj(G, 1, l / n), b = proj(G, ZMIN, l / n);
+    g.strokeStyle = l === 0 || l === n ? base : "rgba(255,255,255,.16)";
+    g.shadowColor = base; g.shadowBlur = l === 0 || l === n ? 10 * S : 0;
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  g.shadowBlur = 0;
+  // 判定線
+  const jl = proj(G, 0, 0), jr = proj(G, 0, 1);
+  g.strokeStyle = "#ffffff"; g.lineWidth = (3 + pulse * 2) * S; g.shadowColor = base; g.shadowBlur = (14 + pulse * 14) * S;
+  g.beginPath(); g.moveTo(jl.x, jl.y); g.lineTo(jr.x, jr.y); g.stroke();
+  g.shadowBlur = 0;
+  // 按鍵提示
+  if (game.input === "keys") {
+    const labels = game.duo
+      ? (game.lanes === 2 ? (p.idx ? ["H/J", "K/L"] : ["A/S", "D/F"]) : (p.idx ? ["H", "J", "K", "L"] : ["A", "S", "D", "F"]))
+      : ["D", "F", "J", "K"];
+    g.font = `800 ${15 * S}px ${FONT}`; g.textAlign = "center"; g.fillStyle = "rgba(226,232,255,.45)";
+    for (let l = 0; l < n; l++) { const q = proj(G, -0.035, (l + 0.5) / n); g.fillText(labels[l], q.x, q.y + 8 * S); }
+  }
+  // 方塊
+  const tileD = 0.045;
+  for (let i = p.scan; i < p.notes.length; i++) {
+    const nt = p.notes[i], z = (nt.t - t) / game.approach;
+    if (z > 1) break;
+    if (nt.done || z < ZMIN) continue;
+    const u0 = (nt.lane + 0.1) / n, u1 = (nt.lane + 0.9) / n;
+    const a = proj(G, z, u0), b = proj(G, z, u1), c = proj(G, z + tileD, u1), d = proj(G, z + tileD, u0);
+    const col = game.duo ? p.color : LANE_COLORS[nt.lane];
+    const th = 9 * S * a.f;
+    g.globalAlpha = Math.min(1, (1 - z) * 4);
+    g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 16 * S * a.f;
+    g.fillRect(a.x, a.y, b.x - a.x, th);               // 前側面
+    g.shadowBlur = 0;
+    quad(a, b, c, d); g.fillStyle = "#ffffff"; g.fill();   // 頂面
+    g.globalAlpha *= 0.55; quad(a, b, c, d); g.fillStyle = col; g.fill();
+    g.globalAlpha = 1;
+  }
+  // 小方塊跳跳
+  const j = p.jumper;
+  j.k = Math.min(1, j.k + dt / 0.16);
+  const lu = j.from + (j.to - j.from) * j.k;
+  const q = proj(G, 0, (lu + 0.5) / n);
+  const sz = 22 * S * clamp(G.wB / 500, 0.8, 1.3);
+  const hop = Math.sin(Math.PI * j.k) * 46 * S + pulse * 4 * S;
+  const jc = game.duo ? p.color : "#e2e8ff";
+  g.save();
+  g.translate(q.x, q.y - sz * 0.75 - hop);
+  g.rotate((1 - j.k) * (j.to > j.from ? 1 : -1) * 0.6);
+  g.fillStyle = "#130f2a"; g.strokeStyle = jc; g.lineWidth = 3 * S; g.shadowColor = jc; g.shadowBlur = 18 * S;
+  g.beginPath(); g.roundRect(-sz / 2, -sz / 2, sz, sz, 6 * S); g.fill(); g.stroke();
+  g.shadowBlur = 0; g.fillStyle = jc;
+  g.fillRect(-sz * 0.24, -sz * 0.12, sz * 0.12, sz * 0.2); g.fillRect(sz * 0.12, -sz * 0.12, sz * 0.12, sz * 0.2);
+  g.restore();
+  // 粒子
+  for (const pa of p.parts) {
+    pa.life -= dt * (pa.ring ? 3 : 2);
+    if (pa.life <= 0) continue;
+    g.globalAlpha = pa.life;
+    if (pa.ring) {
+      g.strokeStyle = pa.col; g.lineWidth = 3 * S;
+      g.beginPath(); g.ellipse(pa.x, pa.y, (1 - pa.life) * G.wB / n * 0.9 + 6, (1 - pa.life) * 16 * S + 3, 0, 0, 6.283); g.stroke();
+    } else {
+      pa.x += pa.vx * dt; pa.y += pa.vy * dt; pa.vy += 700 * S * dt;
+      g.fillStyle = pa.col; g.fillRect(pa.x - 2 * S, pa.y - 2 * S, 4 * S, 4 * S);
+    }
+  }
+  g.globalAlpha = 1;
+  p.parts = p.parts.filter((pa) => pa.life > 0);
+  // 判定文字
+  if (p.judge && p.judge.life > 0) {
+    const jd = p.judge, [txt, col] = JUDGE_TEXT[jd.kind];
+    jd.life -= dt * 1.6;
+    const pos = proj(G, 0.3, 0.5), k = 1 + Math.max(0, jd.life - 0.75) * 1.2;
+    g.globalAlpha = Math.min(1, jd.life * 2);
+    g.font = `900 ${34 * S * k}px ${FONT}`; g.textAlign = "center";
+    g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 18 * S;
+    g.fillText(txt, pos.x, pos.y);
+    if (jd.delta != null && jd.kind !== "perfect") {
+      g.font = `700 ${13 * S}px ${FONT}`; g.shadowBlur = 0; g.fillStyle = "rgba(226,232,255,.7)";
+      g.fillText(jd.delta < 0 ? "偏早" : "偏晚", pos.x, pos.y + 20 * S);
+    }
+    g.shadowBlur = 0; g.globalAlpha = 1;
+  }
+  // 連擊
+  if (p.combo >= 3) {
+    const pos = proj(G, 0.62, 0.5);
+    g.textAlign = "center"; g.fillStyle = "rgba(226,232,255,.82)";
+    g.font = `900 ${40 * S}px ${FONT}`; g.fillText(String(p.combo), pos.x, pos.y);
+    g.font = `700 ${13 * S}px ${FONT}`; g.fillStyle = "rgba(226,232,255,.55)";
+    g.fillText(`連擊　倍率 ×${multiplierFor(p.combo)}`, pos.x, pos.y + 20 * S);
+  }
+  // 分數
+  g.textAlign = game.duo ? (p.idx ? "right" : "left") : "center";
+  const sx = game.duo ? (p.idx ? W - 78 : 18 * S) : W / 2;
+  if (game.duo) { g.font = `800 ${13 * S}px ${FONT}`; g.fillStyle = p.color; g.fillText(p.name, sx, 26 * S); }
+  g.font = `900 ${30 * S}px ${FONT}`; g.fillStyle = game.duo ? p.color : "#e2e8ff";
+  g.shadowColor = g.fillStyle; g.shadowBlur = 10 * S;
+  g.fillText(p.score.toLocaleString(), sx, (game.duo ? 56 : 44) * S);
+  g.shadowBlur = 0;
+  g.font = `600 ${12 * S}px ${FONT}`; g.fillStyle = "rgba(226,232,255,.6)";
+  const judged = p.c.perfect + p.c.great + p.c.miss;
+  g.fillText(`準確率 ${judged ? (accuracy(p) * 100).toFixed(1) : "100.0"}%　×${multiplierFor(p.combo)}`, sx, (game.duo ? 74 : 62) * S);
+}
+function drawHands(dt) {
+  if (game.input !== "hand") return;
+  for (const h of hands) {
+    const t = h.track, p = t.p || players[0];
+    const G = geomOf(p);
+    const col = game.duo ? p.color : LANE_COLORS[t.lane ?? 0];
+    // 骨架
+    if (mp && h.pts) {
+      g.save(); g.strokeStyle = game.duo ? (t.side ? "rgba(255,61,242,.35)" : "rgba(0,229,255,.35)") : "rgba(226,232,255,.25)";
+      g.lineWidth = 2; g.lineCap = "round"; g.beginPath();
+      for (const { start, end } of mp.HandLandmarker.HAND_CONNECTIONS) { g.moveTo(h.pts[start].x, h.pts[start].y); g.lineTo(h.pts[end].x, h.pts[end].y); }
+      g.stroke(); g.restore();
+    }
+    // 判定線上的游標
+    const q = proj(G, 0, t.u);
+    t.tapFx = Math.max(0, t.tapFx - dt * 4);
+    const closed = tapActive(t.tap);
+    g.save();
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3 * S; g.shadowColor = col; g.shadowBlur = 14 * S;
+    g.beginPath(); g.arc(q.x, q.y + 22 * S, (12 + t.tapFx * 10) * S, 0, 6.283);
+    if (closed) g.fill(); else g.stroke();
+    if (t.tap instanceof SlapTap && t.tap.meter > 0.05) {   // 往下速度量表：滿圈就會觸發
+      g.lineWidth = 4 * S;
+      g.beginPath(); g.arc(q.x, q.y + 22 * S, 20 * S, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t.tap.meter); g.stroke();
+    }
+    // 目前軌道的底框
+    if (t.lane != null) {
+      const a = proj(G, 0.02, t.lane / G.n), b = proj(G, 0.02, (t.lane + 1) / G.n), c = proj(G, -0.04, (t.lane + 1) / G.n), d = proj(G, -0.04, t.lane / G.n);
+      g.globalAlpha = 0.35; quad(a, b, c, d); g.fill();
+    }
+    g.restore();
+  }
+}
+function drawCountdown(t) {
+  if (t >= 0.6 || t < -3.2) return;
+  const n = Math.ceil(-t);
+  const txt = t < 0 ? (n > 3 ? "" : String(n)) : "開始！";
+  if (!txt) return;
+  const k = t < 0 ? 1 - ((-t) % 1) : t / 0.6;
+  g.save(); g.textAlign = "center"; g.textBaseline = "middle";
+  g.globalAlpha = t < 0 ? 1 - k * 0.6 : 1 - k;
+  g.font = `900 ${(t < 0 ? 130 : 80) * S}px ${FONT}`; g.fillStyle = "#e2e8ff"; g.shadowColor = "#b47cff"; g.shadowBlur = 40 * S;
+  g.fillText(txt, W / 2, H * 0.45);
+  g.restore();
+}
+function drawProgress(t) {
+  const song = game.song;
+  if (!song) return;
+  const k = clamp(t / (song.endT - 1), 0, 1);
+  g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(0, 0, W, 4 * S);
+  const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, "#00e5ff"); gr.addColorStop(1, "#ff3df2");
+  g.fillStyle = gr; g.fillRect(0, 0, W * k, 4 * S);
+  if (game.duo) { g.strokeStyle = "rgba(255,255,255,.12)"; g.setLineDash([8 * S, 10 * S]); g.beginPath(); g.moveTo(W / 2, H * 0.1); g.lineTo(W / 2, H); g.stroke(); g.setLineDash([]); }
+}
+
+// ===== HUD =====
+const ui = { st: $("status"), stText: $("stText"), stSub: $("stSub") };
+let hc = "";
+function setStatus(s, text, sub) { const k = s + text + sub; if (hc !== k) { hc = k; ui.st.dataset.s = s; ui.stText.textContent = text; ui.stSub.textContent = sub; } }
+const gestureTip = () => (settings.gesture === "pinch" ? "拇指和食指捏一下＝點擊" : "往下快速拍一下＝點擊");
+const SLAP_HINTS = { ok: "✓ 有拍到", slow: "上一下太慢：再快一點往下拍", small: "上一下幅度太小：手往下多拍一點", long: "上一下拖太久：拍下去要停住" };
+function slapHint(ts) {
+  const now = performance.now() / 1000;
+  const l = ts.map((t) => t.tap.last).filter((x) => x && now - x.t < 1.5).sort((a, b) => b.t - a.t)[0];
+  return l ? SLAP_HINTS[l.reason] : "";
+}
+function updateStatus(dt) {
+  if (game.input !== "hand" || game.mode !== "play") return;
+  const ts = hands.map((h) => h.track);
+  if (game.duo) {
+    const c = [0, 1].map((i) => ts.filter((t) => t.side === i).length);
+    const txt = (n) => (n ? `${n} 隻手` : "看不到手");
+    setStatus(c[0] && c[1] ? "ok" : "warn", `P1：${txt(c[0])}　P2：${txt(c[1])}`, `P1 站左半邊、P2 站右半邊，${gestureTip()}`);
+    return;
+  }
+  noHandT = ts.length ? 0 : noHandT + dt;
+  if (!ts.length) setStatus("warn", "看不到手", noHandT > 2 ? "手舉高一點，讓整隻手都在鏡頭裡" : "把手移到軌道上方");
+  else setStatus("ok", `追蹤中：${ts.length} 隻手`, slapHint(ts) || `移動手選軌道，${gestureTip()}`);
+}
+
+// ===== 校正 =====
+const calib = { active: false, start: 0, spb: 0.6, n: 16, taps: [], result: null };
+function calOpen() { $("settings").classList.add("hidden"); $("calib").classList.remove("hidden"); $("calApply").style.display = "none"; $("calMsg").textContent = "準備好就按開始"; }
+function calGo() {
+  const a = audio();
+  if (!a) { $("calMsg").textContent = "這個瀏覽器不支援 Web Audio，無法校正。"; return; }
+  calib.active = true; calib.taps = []; calib.result = null;
+  calib.start = a.currentTime + 0.8;
+  for (let i = 0; i < calib.n; i++) tone(i % 4 === 0 ? 1320 : 880, 0.07, "sine", 0.3, calib.start + i * calib.spb);
+  $("calApply").style.display = "none";
+  $("calMsg").textContent = "跟著「嗒」聲按空白鍵…";
+}
+function calTap(perfMs) {
+  if (!calib.active) return;
+  const t = audioNow() - Math.max(0, performance.now() - perfMs) / 1000 - calib.start - outLat();
+  const i = Math.round(t / calib.spb);
+  $("calPulse").style.transform = "scale(.9)";
+  setTimeout(() => ($("calPulse").style.transform = ""), 80);
+  if (i < 4 || i >= calib.n) return;
+  calib.taps.push(t - i * calib.spb);
+}
+function calUpdate() {
+  if (!calib.active || !actx) return;
+  const ph = (actx.currentTime - calib.start) / calib.spb;
+  const el = $("calPulse");
+  if (ph >= 0 && ph < calib.n) {
+    const i = Math.floor(ph), k = ph - i;
+    el.textContent = i < 4 ? `預備 ${4 - i}` : String(i - 3);
+    el.style.boxShadow = `0 0 ${10 + 50 * Math.exp(-k * 6)}px rgba(180,124,255,.8)`;
+  }
+  if (ph > calib.n + 0.6) {
+    calib.active = false; el.textContent = "♪"; el.style.boxShadow = "";
+    if (calib.taps.length < 6) { $("calMsg").textContent = "有效的按鍵太少，請再試一次（要跟著聲音按）。"; return; }
+    const s = [...calib.taps].sort((a, b) => a - b), med = s[Math.floor(s.length / 2)];
+    calib.result = clamp(Math.round(med * 1000), -250, 250);
+    $("calMsg").textContent = `你平均${med >= 0 ? "晚" : "早"} ${Math.abs(Math.round(med * 1000))} 毫秒按下。建議偏移：${calib.result > 0 ? "+" : ""}${calib.result} ms`;
+    $("calApply").style.display = "";
+  }
+}
+$("calGo").addEventListener("click", calGo);
+$("calPulse").addEventListener("pointerdown", (e) => calTap(e.timeStamp));
+$("calApply").addEventListener("click", () => {
+  if (calib.result == null) return;
+  settings.offset = calib.result; saveSettings(); syncSettingsUI();
+  $("calib").classList.add("hidden"); $("settings").classList.remove("hidden");
+});
+$("calClose").addEventListener("click", () => { calib.active = false; $("calib").classList.add("hidden"); $("settings").classList.remove("hidden"); });
+
+// ===== 主迴圈 =====
+let prevT = performance.now();
+function tick() {
+  const nowMs = performance.now();
+  const dt = Math.min((nowMs - prevT) / 1000, 0.05); prevT = nowMs;
+  if (game.input === "hand" && landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { processHands(landmarker.detectForVideo(video, nowMs), nowMs); } catch (e) { console.error(e); }
+  }
+  calUpdate();
+  const playing = game.mode === "play" || game.mode === "result";
+  const t = playing ? songTime() : 0;
+  if (game.mode === "play" && !game.paused) {
+    scheduleMusic();
+    scanMisses(t);
+    if (t > game.song.endT) finishSong();
+  }
+  updateStatus(dt);
+  const fdt = game.paused ? 0 : dt;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const pulse = drawBackground(t, nowMs / 1000);
+  if (playing) {
+    for (const p of activePlayers()) drawHighway(p, t, pulse, fdt);
+    drawHands(fdt);
+    drawProgress(t);
+    if (game.mode === "play") drawCountdown(t);
+  } else drawMenuBg(nowMs / 1000);
+}
+// 主選單背景：一條自己在跑的軌道
+function drawMenuBg(now) {
+  const G = { cx: W / 2, wB: Math.min(W * 0.6, H), hy: H * 0.13, jy: H * 0.8, n: 4 };
+  g.globalAlpha = 0.5;
+  for (let l = 0; l <= 4; l++) {
+    const a = proj(G, 1, l / 4), b = proj(G, ZMIN, l / 4);
+    g.strokeStyle = l % 4 ? "rgba(255,255,255,.12)" : "#b47cff"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  for (let k = 0; k < 8; k++) {
+    const z = 1 - ((now * 0.5 + k / 8) % 1), lane = (k * 3) % 4;
+    const a = proj(G, z, (lane + 0.1) / 4), b = proj(G, z, (lane + 0.9) / 4), c = proj(G, z + 0.045, (lane + 0.9) / 4), d = proj(G, z + 0.045, (lane + 0.1) / 4);
+    quad(a, b, c, d); g.fillStyle = LANE_COLORS[lane]; g.fill();
+  }
+  g.globalAlpha = 1;
+}
+function loop() { requestAnimationFrame(loop); tick(); }
+requestAnimationFrame(loop);
+
+// ===== 主選單 =====
+function renderSongs() {
+  const list = $("songList");
+  list.innerHTML = "";
+  for (const s of SONG_DATA) {
+    const b = document.createElement("button");
+    b.className = "song" + (settings.song === s.id ? " sel" : "");
+    const best = getBest(s.id);
+    b.innerHTML = `<div class="nm"></div><div class="meta"><span class="stars">${"★".repeat(s.def.level)}${"☆".repeat(3 - s.def.level)}</span>　${s.bpm} BPM　${s.chart.length} 個方塊<br><span class="desc"></span><br>最佳：${best.toLocaleString()}</div>`;
+    b.querySelector(".nm").textContent = s.def.name;
+    b.querySelector(".desc").textContent = s.def.desc;
+    b.addEventListener("click", () => { settings.song = s.id; saveSettings(); renderSongs(); });
+    list.appendChild(b);
+  }
+  const c = document.createElement("button");
+  c.className = "song" + (settings.song === "custom" ? " sel" : "");
+  c.innerHTML = `<div class="nm">📂 載入自己的音樂</div><div class="meta"></div>`;
+  c.querySelector(".meta").textContent = custom?.song ? `${custom.name}（${custom.song.chart.length} 個方塊）` : "MP3／WAV 等音樂檔，自動偵測節拍產生譜面";
+  c.addEventListener("click", () => { if (custom?.song && settings.song !== "custom") { settings.song = "custom"; saveSettings(); renderSongs(); } else $("fileIn").click(); });
+  list.appendChild(c);
+  $("customPanel").classList.toggle("hidden", !(settings.song === "custom" && custom));
+}
+$("fileIn").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  const a = audio();
+  if (!a) { showError("無法載入音樂", "這個瀏覽器不支援 Web Audio。"); return; }
+  errBox.classList.remove("show");
+  $("cfInfo").textContent = "分析中…";
+  try {
+    const buffer = await a.decodeAudioData(await file.arrayBuffer());
+    const len = buffer.length, mono = new Float32Array(len);
+    for (let c = 0; c < buffer.numberOfChannels; c++) { const d = buffer.getChannelData(c); for (let i = 0; i < len; i++) mono[i] += d[i] / buffer.numberOfChannels; }
+    const env = onsetEnvelope(mono, buffer.sampleRate);
+    custom = { name: file.name, buffer, env, onsets: pickOnsets(env), est: estimateBpm(env), song: null };
+    $("cfBpm").value = ""; $("cfPhase").value = "";
+    settings.song = "custom";
+    regenCustom();
+  } catch (err) {
+    console.error(err);
+    custom = null;
+    showError("無法讀取這個音樂檔", "請換成 MP3、WAV、OGG 或 M4A 格式再試一次。");
+    renderSongs();
+  }
+});
+function regenCustom() {
+  if (!custom) return;
+  const manual = parseFloat($("cfBpm").value);
+  const est = custom.est, sure = est.conf >= 0.25;
+  const bpm = manual >= 40 && manual <= 260 ? manual : sure ? Math.round(est.bpm * 10) / 10 : null;
+  const phIn = parseFloat($("cfPhase").value);
+  const phase = bpm ? (Number.isFinite(phIn) ? phIn : estimatePhase(custom.env, bpm)) : 0;
+  const level = Number($("cfLevel").value) || 2;
+  const chart = chartFromOnsets(custom.onsets, { bpm, phase, level, seed: 99 });
+  custom.song = { id: "custom", name: custom.name, custom: true, buffer: custom.buffer, chart, bpm, phase, endT: custom.buffer.duration + 0.8 };
+  $("cfName").textContent = custom.name;
+  $("cfDetect").textContent = `偵測 BPM：${est.bpm.toFixed(1)}（可信度${est.conf >= 0.45 ? "高" : sure ? "中" : "低"}）`;
+  $("cfInfo").textContent = (bpm ? `使用 ${bpm} BPM、第一拍 ${phase.toFixed(2)} 秒，方塊對齊節拍格線。` : "節拍抓不準，方塊直接放在偵測到的聲音起點。可以手動輸入 BPM 讓方塊對齊節拍。")
+    + `共 ${chart.length} 個方塊。`;
+  renderSongs();
+}
+$("cfRegen").addEventListener("click", regenCustom);
+$("cfLevel").addEventListener("change", regenCustom);
+
+function showError(title, msg) {
+  errBox.innerHTML = "";
+  const s = document.createElement("strong"); s.textContent = title;
+  errBox.append(s, document.createTextNode(msg));
+  errBox.classList.add("show");
+  camBtn.disabled = false; camBtn.textContent = "開啟鏡頭開始";
+}
+function readMenu() {
+  settings.mode = $("modeSel").value; settings.lanes = Number($("laneSel").value);
+  settings.speed = $("speedSel").value; settings.pinch = $("pinchSel").value; settings.gesture = $("gestSel").value;
+  saveSettings();
+}
+function syncSettingsUI() {
+  $("modeSel").value = settings.mode; $("laneSel").value = String(settings.lanes);
+  $("speedSel").value = settings.speed; $("pinchSel").value = settings.pinch; $("gestSel").value = settings.gesture;
+  document.body.classList.toggle("duoSel", settings.mode === "duo");
+  $("offRange").value = settings.offset; $("offVal").textContent = `${settings.offset > 0 ? "+" : ""}${settings.offset} ms`;
+  $("lagSel").value = String(settings.handLag);
+  $("volRange").value = settings.vol; $("volVal").textContent = `${Math.round(settings.vol * 100)}%`;
+  $("sfxChk").checked = settings.hitSfx;
+  if (musicBus) musicBus.gain.value = settings.vol;
+}
+for (const id of ["modeSel", "laneSel", "speedSel", "pinchSel", "gestSel"]) $(id).addEventListener("change", () => { readMenu(); syncSettingsUI(); });
+$("offRange").addEventListener("input", (e) => { settings.offset = Number(e.target.value); saveSettings(); syncSettingsUI(); });
+$("offMinus").addEventListener("click", () => { settings.offset = clamp(settings.offset - 10, -250, 250); saveSettings(); syncSettingsUI(); });
+$("offPlus").addEventListener("click", () => { settings.offset = clamp(settings.offset + 10, -250, 250); saveSettings(); syncSettingsUI(); });
+$("lagSel").addEventListener("change", (e) => { settings.handLag = Number(e.target.value); saveSettings(); });
+$("volRange").addEventListener("input", (e) => { settings.vol = Number(e.target.value); saveSettings(); syncSettingsUI(); });
+$("sfxChk").addEventListener("change", (e) => { settings.hitSfx = e.target.checked; saveSettings(); });
+$("setBtn").addEventListener("click", () => { audio(); menu.classList.add("hidden"); $("settings").classList.remove("hidden"); });
+$("setClose").addEventListener("click", () => { $("settings").classList.add("hidden"); menu.classList.remove("hidden"); });
+$("calBtn").addEventListener("click", calOpen);
+$("pauseBtn").addEventListener("click", () => (game.paused ? resumeGame() : pauseGame()));
+$("resumeBtn").addEventListener("click", resumeGame);
+$("restartBtn").addEventListener("click", () => { game.paused = false; $("pause").classList.add("hidden"); actx?.resume(); startSong(); });
+$("quitBtn").addEventListener("click", toMenu);
+$("againBtn").addEventListener("click", () => startSong());
+$("menuBtn").addEventListener("click", toMenu);
+syncSettingsUI();
+renderSongs();
+
+// ===== 鏡頭與模型 =====
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS 或 localhost 存取鏡頭。可以先用鍵盤或觸控玩。" };
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    video.srcObject = stream;
+    await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+    await video.play();
+    stream.getVideoTracks()[0].addEventListener("ended", () => {
+      game.input = null; video.classList.remove("on");
+      toMenu();
+      showError("鏡頭已中斷", "攝影機連線已結束，請重新開啟。");
+    });
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點網址列左側的鎖頭圖示，把「攝影機」改成「允許」後重新嘗試；或改用鍵盤玩。"],
+      SecurityError: ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭。"],
+      NotFoundError: ["找不到鏡頭", "沒有偵測到攝影機，可以改用鍵盤或觸控玩。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
+      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg };
+  }
+}
+async function loadModel() {
+  if (landmarker) return;
+  try { mp = await import(MP_URL); }
+  catch { throw { title: "無法載入 MediaPipe", msg: "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。" }; }
+  let fileset;
+  try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); }
+  catch { throw { title: "WASM 載入失敗", msg: "請改用最新版 Chrome 或 Edge。" }; }
+  const opts = (delegate) => ({
+    baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 4,
+    minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.4,   // 拍得快會有動態模糊，門檻放低一點
+  });
+  try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch {
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+    catch { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 下載模型，請檢查網路。" }; }
+  }
+}
+camBtn.addEventListener("click", async () => {
+  audio(); readMenu();
+  errBox.classList.remove("show");
+  if (!currentSong()) { showError("還沒有譜面", "請先載入音樂檔，或選一首內建曲子。"); return; }
+  camBtn.disabled = true; camBtn.textContent = "開啟鏡頭中…";
+  try {
+    if (!video.srcObject) await startCamera();
+    camBtn.textContent = "載入手部模型…（第一次約 10–30 秒）";
+    await loadModel();
+    game.input = "hand"; video.classList.add("on");
+    camBtn.disabled = false; camBtn.textContent = "開啟鏡頭開始";
+    startSong();
+  } catch (err) {
+    console.error(err);
+    showError(err.title || "發生錯誤", err.msg || String(err));
+  }
+});
+keyBtn.addEventListener("click", () => { audio(); readMenu(); errBox.classList.remove("show"); game.input = "keys"; video.classList.remove("on"); startSong(); });
+</script>
+</body>
+</html>
