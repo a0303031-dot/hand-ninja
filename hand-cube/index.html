@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>霓虹拼塊</title>
+<style>
+  :root {
+    --bg: #05060f;
+    --panel: rgba(12, 14, 30, 0.84);
+    --line: rgba(46, 242, 196, 0.26);
+    --cyan: #00e5ff;
+    --mag: #ff3df2;
+    --mint: #2ef2c4;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
+    --text: #e2e8ff;
+    --muted: #8a93b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    background: radial-gradient(ellipse 70% 50% at 50% 0%, #15123a, transparent 70%), radial-gradient(ellipse 60% 50% at 50% 100%, #06201e, transparent 70%), var(--bg); }
+
+  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+    opacity: 0; transition: opacity .6s; filter: saturate(.3) brightness(.3) contrast(1.1); z-index: 0; }
+  #video.on { opacity: 1; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; display: block; }
+  #ui { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+
+  .hud { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 12px; display: none; }
+  body.playing .hud.show { display: flex; }
+  #topbar { top: 12px; left: 50%; transform: translateX(-50%); align-items: center; gap: 14px; padding: 7px 10px 7px 16px; white-space: nowrap; }
+  #topbar .nm { font-weight: 800; font-size: 16px; letter-spacing: .06em; }
+  #topbar .info { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #topbar .score { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+  .p1c { color: var(--cyan); } .p2c { color: var(--mag); }
+  .tools { bottom: 12px; padding: 6px; gap: 4px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); }
+  .tools[data-p="0"] { left: 50%; transform: translateX(-50%); }
+  body.duo .tools { max-width: calc(50vw - 20px); }
+  body.duo .tools[data-p="0"] { left: 25%; }
+  body.duo .tools[data-p="1"] { left: 75%; transform: translateX(-50%); border-color: rgba(255,61,242,.35); }
+  body.duo .tools[data-p="0"] { border-color: rgba(0,229,255,.35); }
+  .tools button { font-size: 13px; padding: 6px 10px; border-radius: 8px; letter-spacing: 0; box-shadow: none; min-width: 44px; }
+  .tools .sep { width: 1px; background: var(--line); margin: 2px 3px; }
+  #status { bottom: 70px; left: 14px; padding: 8px 12px; flex-direction: column; min-width: 190px; max-width: 300px; }
+  body.duo #status { left: 50%; transform: translateX(-50%); bottom: 64px; }
+  #status .row { display: flex; align-items: center; gap: 8px; }
+  #status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+  #status[data-s="ok"] .dot { background: var(--lime); box-shadow: 0 0 10px var(--lime); }
+  #status .text { font-size: 14px; font-weight: 600; }
+  #status .sub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+  .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(3,4,12,.7);
+    transition: opacity .3s; overflow-y: auto; padding: 16px 0; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .card { text-align: center; padding: 24px 26px; width: min(860px, calc(100vw - 32px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(10px); }
+  .card.narrow { width: min(500px, calc(100vw - 32px)); }
+  .card h1 { font-size: 34px; letter-spacing: .16em; margin-bottom: 6px;
+    background: linear-gradient(90deg, var(--cyan), var(--mint), var(--mag)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .home { display: block; width: fit-content; margin-bottom: 8px; font-size: 13px; color: var(--muted); text-decoration: none; }
+  .home:hover { color: var(--text); }
+  .how { text-align: left; margin: 12px auto; font-size: 13.5px; line-height: 1.8; max-width: 720px; }
+  .how span { display: inline-block; min-width: 1.8em; }
+  .how b { color: var(--mint); }
+  .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 12px 0; }
+  .lv { text-align: left; font: inherit; color: var(--text); background: rgba(255,255,255,.03); border: 1px solid var(--line);
+    border-radius: 10px; padding: 7px 9px; cursor: pointer; letter-spacing: 0; box-shadow: none; transition: all .15s; }
+  .lv:hover:not(:disabled) { background: rgba(46,242,196,.1); box-shadow: none; }
+  .lv.sel { border-color: var(--cyan); background: rgba(0,229,255,.1); box-shadow: 0 0 16px rgba(0,229,255,.3); }
+  .lv:disabled { opacity: .38; cursor: not-allowed; }
+  .lv .no { font-size: 11px; color: var(--muted); font-weight: 700; }
+  .lv .nm { font-size: 14px; font-weight: 800; margin: 1px 0; }
+  .lv .meta { font-size: 11px; color: var(--muted); }
+  .lv .ok { color: var(--lime); }
+  .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 6px auto 14px; font-size: 13px; color: var(--muted); }
+  select { font: inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
+  option { background: #0b0f22; }
+  body:not(.duoSel) .duoOpt { display: none; }
+  body.duoSel .soloOpt { display: none; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .06em; color: var(--mint);
+    background: rgba(46,242,196,.06); border: 1px solid var(--mint); border-radius: 999px; padding: 10px 24px; cursor: pointer;
+    box-shadow: 0 0 16px rgba(46,242,196,.22); transition: all .2s; }
+  button:hover:not(:disabled) { background: rgba(46,242,196,.16); box-shadow: 0 0 24px rgba(46,242,196,.4); }
+  button.alt { color: var(--muted); border-color: rgba(138,147,184,.6); box-shadow: none; }
+  button.alt:hover { color: var(--text); background: rgba(138,147,184,.12); }
+  button.small { font-size: 13px; padding: 5px 14px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #error { display: none; margin-top: 14px; text-align: left; font-size: 13px; line-height: 1.7;
+    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.08); color: #ffc2cd; border-radius: 8px; padding: 10px 12px; }
+  #error.show { display: block; }
+  #error strong { color: var(--red); display: block; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 18px; }
+  .stats div { background: rgba(46,242,196,.06); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .stats b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stats small { color: var(--muted); font-size: 12px; }
+  .winner { font-size: 32px; font-weight: 900; letter-spacing: .12em; margin: 8px 0; }
+  .big { font-size: 54px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: .1em; }
+  @media (max-width: 600px) {
+    .card { padding: 18px 14px; }
+    .card h1 { font-size: 26px; }
+    #topbar { gap: 8px; padding: 5px 8px 5px 12px; }
+    .tools button { padding: 5px 7px; min-width: 36px; }
+  }
+</style>
+</head>
+<body>
+  <video id="video" playsinline muted></video>
+  <canvas id="game"></canvas>
+  <canvas id="ui"></canvas>
+
+  <div id="topbar" class="hud">
+    <span class="nm" id="tbName">-</span>
+    <span class="info" id="tbInfo"></span>
+    <button class="small alt" id="pauseBtn" title="選單（Esc）">☰</button>
+  </div>
+  <div class="tools hud" data-p="0"></div>
+  <div class="tools hud" data-p="1"></div>
+  <div id="status" class="hud" data-s="warn">
+    <div class="row"><span class="dot"></span><span class="text" id="stText">等待手勢</span></div>
+    <div class="sub" id="stSub">把手舉到鏡頭前</div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <div class="card">
+      <a class="home" href="../">← 遊戲首頁</a>
+      <h1>霓虹拼塊</h1>
+      <p>把散落在地上的彩色積木拿起來、轉一轉，剛好塞滿中間半透明的目標形狀就過關。</p>
+      <div class="how">
+        <div><span>🤏</span><b>拿積木</b>：手的游標對準積木，<b>拇指和食指捏住</b>就拿起來。手左右、上下移動，積木跟著動；<b>手往鏡頭推近</b>積木往你這邊靠，<b>往後拉遠</b>就往後退。放開手指就放下。</div>
+        <div><span>🔄</span><b>轉積木</b>：一手拿著積木時，<b>另一手捏住往左右撥</b>＝水平轉 90°，<b>往上下撥</b>＝前後翻，<b>捏著扭手腕</b>＝側翻。只用一隻手時，先放下積木，再在空白處捏住撥動，會轉剛剛拿過的積木。</div>
+        <div><span>✋</span><b>轉視角</b>：張開手掌，快速往左或往右揮一下。</div>
+        <div><span>🖱️</span><b>滑鼠／觸控</b>：拖曳積木在地面上移動，拖曳時滾輪或按 <b>R／F</b> 升降；右鍵或拖曳空白處轉視角，滾輪縮放。<b>Q／E</b> 水平轉、<b>W／S</b> 前後翻、<b>A／D</b> 側翻（雙人 P2 用 U／O、I／K、J／L、P／;）。</div>
+        <div><span>👥</span><b>雙人 PK</b>：畫面左右分割，P1 在左、P2 在右，拼同一關，先完成的人得 1 分。</div>
+      </div>
+      <div class="opts">
+        <label>模式 <select id="modeSel"><option value="solo">單人闖關</option><option value="duo">雙人 PK</option></select></label>
+        <label class="duoOpt">局數 <select id="roundSel"><option value="3">三戰兩勝</option><option value="5">五戰三勝</option></select></label>
+      </div>
+      <div id="levelList" class="levels soloOpt"></div>
+      <div class="btns">
+        <button id="camBtn">✋ 開啟鏡頭開始</button>
+        <button id="mouseBtn" class="alt">🖱️ 用滑鼠／觸控玩</button>
+      </div>
+      <div id="error"></div>
+      <p style="margin-top:12px;font-size:12px">每一關都由程式把目標形狀切成數塊再打散，保證拼得回去。進度存在這台電腦的瀏覽器。影像只在本機處理，不會上傳。</p>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="card narrow">
+      <h1>暫停</h1>
+      <p>按 Esc 或「繼續」回到遊戲。</p>
+      <div class="btns" style="margin-top:16px">
+        <button id="resumeBtn">繼續</button>
+        <button id="restartBtn" class="alt">整關重來</button>
+        <button id="quitBtn" class="alt">回主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="win" class="overlay hidden">
+    <div class="card narrow">
+      <h1 id="winTitle">過關！</h1>
+      <div id="winBody"></div>
+      <div class="btns">
+        <button id="nextBtn">下一關 →</button>
+        <button id="againBtn" class="alt">再玩一次</button>
+        <button id="menuBtn" class="alt">選關</button>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+// ===== CDN 版本 =====
+const MP_VER    = "1.2.3";
+const THREE_VER = "0.187.0";
+const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const THREE_URL = `https://cdn.jsdelivr.net/npm/three@${THREE_VER}/build/three.module.js`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+/*CORE-START*/
+// ===== 核心邏輯（不碰 DOM／three.js，Node 測試直接執行這段） =====
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const z0 = (n) => n + 0;   // 把 -0 變成 0
+function mulberry32(a) {
+  return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const ck = (c) => `${c[0]},${c[1]},${c[2]}`;
+const addV = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const subV = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const sortCells = (cells) => cells.map((c) => c.map(z0)).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+const translate = (cells, d) => cells.map((c) => addV(c, d));
+
+// ---- 旋轉：繞 X(0)／Y(1)／Z(2) 軸 90°，dir=+1 為右手定則（從軸的正方向看回來是逆時針） ----
+function rotVec(v, axis, dir) {
+  const [x, y, z] = v, s = dir > 0 ? 1 : -1;
+  if (axis === 0) return [z0(x), z0(-s * z), z0(s * y)];
+  if (axis === 1) return [z0(s * z), z0(y), z0(-s * x)];
+  return [z0(-s * y), z0(s * x), z0(z)];
+}
+// 旋轉中心：格點的重心取整數，轉完仍落在整數格點
+function pivotOf(cells) {
+  const n = cells.length, s = cells.reduce((a, c) => addV(a, c), [0, 0, 0]);
+  return s.map((v) => z0(Math.round(v / n)));
+}
+function rotateCells(cells, axis, dir, pivot = pivotOf(cells)) {
+  return cells.map((c) => addV(rotVec(subV(c, pivot), axis, dir), pivot));
+}
+function normalize(cells) {
+  const mn = [0, 1, 2].map((a) => Math.min(...cells.map((c) => c[a])));
+  return sortCells(cells.map((c) => subV(c, mn)));
+}
+// 24 種方向（每個方向用 X、Y、Z 三個基底向量轉完後的樣子表示）
+const ORIENTS = (() => {
+  const id = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const seen = new Map([[JSON.stringify(id), id]]), q = [id];
+  while (q.length) {
+    const m = q.shift();
+    for (let ax = 0; ax < 3; ax++) {
+      const n = m.map((v) => rotVec(v, ax, 1)), k = JSON.stringify(n);
+      if (!seen.has(k)) { seen.set(k, n); q.push(n); }
+    }
+  }
+  return [...seen.values()];
+})();
+const applyOrient = (m, v) => [0, 1, 2].map((a) => z0(m[0][a] * v[0] + m[1][a] * v[1] + m[2][a] * v[2]));
+// 形狀的標準形：24 種方向裡字典序最小的那個，用來判斷兩塊積木是不是同一個形狀
+function canonical(cells) {
+  let best = null;
+  for (const m of ORIENTS) { const s = normalize(cells.map((c) => applyOrient(m, c))).map(ck).join("|"); if (best == null || s < best) best = s; }
+  return best;
+}
+function isConnected(cells) {
+  if (!cells.length) return false;
+  const set = new Set(cells.map(ck)), seen = new Set([ck(cells[0])]), q = [cells[0]];
+  while (q.length) { const c = q.pop(); for (const d of DIRS6) { const k = ck(addV(c, d)); if (set.has(k) && !seen.has(k)) { seen.add(k); q.push(addV(c, d)); } } }
+  return seen.size === set.size;
+}
+const isBar = (cells) => { const n = normalize(cells); return [0, 1, 2].filter((a) => Math.max(...n.map((c) => c[a])) > 0).length <= 1; };
+
+// ---- 目標形狀 ----
+function shapeCells(spec) {
+  const [kind, a, b, c] = spec, out = [], add = (x, y, z) => out.push([x, y, z]);
+  if (kind === "box") { for (let x = 0; x < a; x++) for (let y = 0; y < b; y++) for (let z = 0; z < c; z++) add(x, y, z); }
+  else if (kind === "stairs") { for (let x = 0; x < a; x++) for (let y = 0; y <= x; y++) for (let z = 0; z < b; z++) add(x, y, z); }
+  else if (kind === "zig") { for (let y = 0, n = a; n > 0; y++, n -= 2) { const o = (a - n) / 2; for (let x = 0; x < n; x++) for (let z = 0; z < n; z++) add(x + o, y, z + o); } }
+  else if (kind === "plus") { for (let y = 0; y < a; y++) for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) if (x === 1 || z === 1) add(x, y, z); }
+  else if (kind === "frame") { for (let x = 0; x < a; x++) for (let z = 0; z < b; z++) for (let y = 0; y < c; y++) if (!(x > 0 && x < a - 1 && z > 0 && z < b - 1)) add(x, y, z); }
+  else if (kind === "arch") { for (let z = 0; z < c; z++) { for (let x = 0; x < a; x++) add(x, b, z); for (let y = 0; y < b; y++) { add(0, y, z); add(a - 1, y, z); } } }
+  else if (kind === "star") { for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) for (let z = 0; z < 3; z++) if (![x, y, z].every((v) => v !== 1)) add(x, y, z); }
+  return sortCells(out);
+}
+
+// 關卡：名稱與形狀皆為原創；k＝切成幾塊
+const LEVELS = [
+  { name: "起步",     shape: ["box", 3, 2, 1],    k: 2, seed: 11 },
+  { name: "小方糖",   shape: ["box", 2, 2, 2],    k: 2, seed: 23 },
+  { name: "三階",     shape: ["stairs", 3, 1],    k: 2, seed: 37 },
+  { name: "地磚",     shape: ["box", 3, 1, 3],    k: 3, seed: 41 },
+  { name: "磚塊",     shape: ["box", 3, 2, 2],    k: 3, seed: 53 },
+  { name: "十字路口", shape: ["plus", 2],         k: 3, seed: 67 },
+  { name: "雙排階梯", shape: ["stairs", 3, 2],    k: 3, seed: 71 },
+  { name: "方柱",     shape: ["box", 2, 3, 2],    k: 4, seed: 83 },
+  { name: "小金字塔", shape: ["zig", 3],          k: 4, seed: 97 },
+  { name: "拱門",     shape: ["arch", 3, 2, 2],   k: 4, seed: 101 },
+  { name: "回字框",   shape: ["frame", 3, 3, 2],  k: 4, seed: 113 },
+  { name: "厚石板",   shape: ["box", 3, 2, 3],    k: 5, seed: 127 },
+  { name: "大階梯",   shape: ["stairs", 4, 2],    k: 5, seed: 131 },
+  { name: "星核",     shape: ["star"],            k: 5, seed: 149 },
+  { name: "階梯神殿", shape: ["zig", 4],          k: 5, seed: 157 },
+  { name: "城牆",     shape: ["box", 4, 3, 2],    k: 6, seed: 163 },
+  { name: "九宮立方", shape: ["box", 3, 3, 3],    k: 6, seed: 173 },
+  { name: "凱旋門",   shape: ["arch", 4, 2, 3],   k: 6, seed: 181 },
+];
+const PALETTE = ["#2ef2c4", "#ff5fa2", "#ffd23f", "#7a8cff", "#ff8a3d", "#a8ff5a"];
+// 雙人 PK 每一局用的關卡（由易到難）
+const DUO_ROUNDS = { 3: [3, 6, 9], 5: [2, 4, 6, 8, 10] };
+
+// 把目標切成 k 塊：最遠點取種子，再讓最小的那塊優先往外長，保證每塊都連通、全部填滿
+function partition(cells, k, rng, maxSize) {
+  const n = cells.length, idx = new Map(cells.map((c, i) => [ck(c), i]));
+  const nb = cells.map((c) => DIRS6.map((d) => idx.get(ck(addV(c, d)))).filter((v) => v != null));
+  const md = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  const seeds = [Math.floor(rng() * n)];
+  while (seeds.length < k) {
+    let best = -1, bi = -1;
+    for (let i = 0; i < n; i++) {
+      if (seeds.includes(i)) continue;
+      const d = Math.min(...seeds.map((s) => md(cells[s], cells[i]))) + rng() * 0.9;
+      if (d > best) { best = d; bi = i; }
+    }
+    seeds.push(bi);
+  }
+  const owner = new Array(n).fill(-1), regions = seeds.map((s, r) => { owner[s] = r; return [s]; });
+  let left = n - k;
+  while (left > 0) {
+    const order = regions.map((_, i) => i).sort((a, b) => regions[a].length - regions[b].length + (rng() - 0.5) * 0.6);
+    let grown = false;
+    for (const r of order) {
+      if (regions[r].length >= maxSize) continue;
+      const fr = [];
+      for (const c of regions[r]) for (const j of nb[c]) if (owner[j] < 0 && !fr.includes(j)) fr.push(j);
+      if (!fr.length) continue;
+      const j = fr[Math.floor(rng() * fr.length)];
+      owner[j] = r; regions[r].push(j); left--; grown = true; break;
+    }
+    if (!grown) return null;
+  }
+  return regions.map((r) => sortCells(r.map((i) => cells[i])));
+}
+
+// 打散：每塊隨機轉一個方向，平放在目標四周的地面上（彼此、與目標都至少隔一格）
+function scramble(parts, dims, b, rng) {
+  const blocked = new Set();
+  for (let x = -1; x <= dims[0]; x++) for (let z = -1; z <= dims[2]; z++) blocked.add(x + "," + z);
+  const cx = (dims[0] - 1) / 2, cz = (dims[2] - 1) / 2, out = [];
+  for (const p of parts) {
+    let best = null, bs = Infinity;
+    for (let tries = 0; tries < 8; tries++) {
+      const m = ORIENTS[1 + Math.floor(rng() * (ORIENTS.length - 1))];
+      const cs = normalize(p.map((c) => applyOrient(m, c)));
+      const ext = [0, 1, 2].map((a) => Math.max(...cs.map((c) => c[a])));
+      if (ext[1] > b.y1) continue;
+      const fp = [...new Set(cs.map((c) => c[0] + "," + c[2]))].map((s) => s.split(",").map(Number));
+      for (let x = b.x0; x + ext[0] <= b.x1; x++) for (let z = b.z0; z + ext[2] <= b.z1; z++) {
+        if (fp.some(([fx, fz]) => blocked.has(fx + x + "," + (fz + z)))) continue;
+        const mx = x + ext[0] / 2 - cx, mz = z + ext[2] / 2 - cz;
+        const d = Math.hypot(mx, mz) - 0.35 * (mx + mz) + rng() * 2;   // 偏好放在鏡頭這一側
+        if (d < bs) { bs = d; best = { cs, x, z, fp }; }
+      }
+      if (best) break;
+    }
+    if (!best) return null;
+    for (const [fx, fz] of best.fp) for (let ax = -1; ax <= 1; ax++) for (let az = -1; az <= 1; az++) blocked.add(fx + best.x + ax + "," + (fz + best.z + az));
+    out.push(sortCells(best.cs.map((c) => [c[0] + best.x, c[1], c[2] + best.z])));
+  }
+  return out;
+}
+
+function buildLevel(i) {
+  const L = LEVELS[i], target = shapeCells(L.shape), N = target.length;
+  const dims = [0, 1, 2].map((a) => Math.max(...target.map((c) => c[a])) + 1);
+  const maxSize = Math.min(6, Math.ceil(N / L.k) + 2);
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const rng = mulberry32(L.seed * 977 + attempt);
+    const parts = partition(target, L.k, rng, maxSize);
+    if (!parts || parts.some((p) => p.length < 2)) continue;
+    if (parts.filter((p) => isBar(p) && p.length >= 3).length > 1 || parts.filter((p) => p.length === 2).length > 2) continue;   // 長條、兩格的小塊太多會太簡單
+    for (let m = 5; m <= 9; m++) {
+      const bounds = { x0: -m, x1: dims[0] - 1 + m, y0: 0, y1: Math.max(dims[1] + 2, 5), z0: -m, z1: dims[2] - 1 + m };
+      const starts = scramble(parts, dims, bounds, rng);
+      if (starts) return { idx: i, name: L.name, dims, target, targetSet: new Set(target.map(ck)), bounds,
+        pieces: parts.map((p, j) => ({ sol: p, start: starts[j], color: PALETTE[j % PALETTE.length] })) };
+    }
+  }
+  throw new Error("關卡產生失敗：" + L.name);
+}
+
+// ---- 盤面狀態 ----
+function newPuzzle(level) { return { level, cells: level.pieces.map((p) => p.start.map((c) => [...c])), moves: 0 }; }
+// 某塊積木放在 cells 時的狀態：oob 超出範圍／overlap 重疊／partial 部分超出目標／placed 完全在目標內／free 完全在目標外
+function pieceStatus(puz, i, cells) {
+  const b = puz.level.bounds, T = puz.level.targetSet;
+  if (cells.some((c) => c[0] < b.x0 || c[0] > b.x1 || c[1] < b.y0 || c[1] > b.y1 || c[2] < b.z0 || c[2] > b.z1)) return "oob";
+  const others = new Set();
+  puz.cells.forEach((cs, j) => { if (j !== i) for (const c of cs) others.add(ck(c)); });
+  if (cells.some((c) => others.has(ck(c)))) return "overlap";
+  const inT = cells.filter((c) => T.has(ck(c))).length;
+  return inT === cells.length ? "placed" : inT === 0 ? "free" : "partial";
+}
+const isValidStatus = (s) => s === "placed" || s === "free";
+// 嘗試把第 i 塊移到 cells；不合法就不動，回傳狀態
+function tryPlace(puz, i, cells) {
+  const st = pieceStatus(puz, i, cells);
+  if (isValidStatus(st)) {
+    if (puz.cells[i].map(ck).join("|") !== sortCells(cells).map(ck).join("|")) puz.moves++;
+    puz.cells[i] = sortCells(cells);
+  }
+  return st;
+}
+function isSolved(puz) {
+  const T = puz.level.targetSet, seen = new Set();
+  for (const cs of puz.cells) for (const c of cs) { const k = ck(c); if (!T.has(k) || seen.has(k)) return false; seen.add(k); }
+  return seen.size === T.size;
+}
+// 把整塊平移到範圍內（不改形狀）
+function clampToBounds(cells, b) {
+  const lo = [b.x0, b.y0, b.z0], hi = [b.x1, b.y1, b.z1];
+  const sh = [0, 1, 2].map((a) => {
+    const mn = Math.min(...cells.map((c) => c[a])), mx = Math.max(...cells.map((c) => c[a]));
+    return mn < lo[a] ? lo[a] - mn : mx > hi[a] ? hi[a] - mx : 0;
+  });
+  return translate(cells, sh);
+}
+
+// ---- 鏡頭相對的軸：手勢與按鈕依目前視角換算成世界座標的軸 ----
+const snapH = (x, z) => (Math.abs(x) >= Math.abs(z) ? [Math.sign(x) || 1, 0, 0] : [0, 0, Math.sign(z) || 1]);
+function camAxes(yaw) {
+  const toCam = snapH(Math.sin(yaw), Math.cos(yaw));
+  return { toCam, right: [z0(toCam[2]), 0, z0(-toCam[0])], up: [0, 1, 0] };
+}
+// kind：yaw 水平轉（正＝正面轉向右）、pitch 前後翻（正＝正面翻上去）、roll 側翻（正＝頂面倒向右）
+function rotFor(kind, dir, yaw) {
+  if (kind === "yaw") return { axis: 1, dir: dir > 0 ? 1 : -1 };
+  const { right, toCam, up } = camAxes(yaw);
+  const [axV, from, want] = kind === "pitch" ? [right, toCam, up.map((v) => v * dir)] : [toCam, up, right.map((v) => v * dir)];
+  const axis = axV.findIndex((v) => v !== 0);
+  for (const s of [1, -1]) { const r = rotVec(from, axis, s); if (r.every((v, k) => v === want[k])) return { axis, dir: s }; }
+  return null;
+}
+
+// ---- 手勢 ----
+// One Euro 濾波器：慢速時強力去抖，快速時跟得上
+class OneEuro {
+  constructor(minCutoff = 1, beta = 0, dCutoff = 1) { this.minCutoff = minCutoff; this.beta = beta; this.dCutoff = dCutoff; this.x = null; this.dx = 0; }
+  static alpha(cut, dt) { const tau = 1 / (2 * Math.PI * cut); return 1 / (1 + tau / dt); }
+  filter(x, dt) {
+    if (this.x == null || !(dt > 0)) { this.x = x; this.dx = 0; return x; }
+    const dx = (x - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCutoff, dt) * (dx - this.dx);
+    const cut = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cut, dt) * (x - this.x);
+    return this.x;
+  }
+  reset() { this.x = null; this.dx = 0; }
+}
+// 連續值 → 整數格，帶遲滯（在兩格交界附近不會來回跳）
+class StepQ {
+  constructor(h = 0.2) { this.h = h; this.s = 0; }
+  reset() { this.s = 0; }
+  update(v) { while (v > this.s + 0.5 + this.h) this.s++; while (v < this.s - 0.5 - this.h) this.s--; return this.s; }
+}
+// 捏合比例＝拇指尖到食指尖距離 ÷ 手掌長；捏下、放開都要維持一小段時間才算（去抖）
+const PINCH_CLOSE = 0.34, PINCH_OPEN = 0.55, PINCH_DOWN_T = 0.05, PINCH_UP_T = 0.1;
+class PinchHold {
+  constructor() { this.f = new OneEuro(4, 2, 1); this.down = false; this.t = 0; this.r = 1; }
+  update(rawR, dt) {
+    const r = this.r = this.f.filter(rawR, dt);
+    if (!this.down) {
+      if (r < PINCH_CLOSE) { this.t += dt; if (this.t >= PINCH_DOWN_T - 1e-9) { this.down = true; this.t = 0; return "down"; } } else this.t = 0;
+    } else if (r > PINCH_OPEN) { this.t += dt; if (this.t >= PINCH_UP_T - 1e-9) { this.down = false; this.t = 0; return "up"; } } else this.t = 0;
+    return null;
+  }
+}
+const ddist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+function analyzeHand(lm, toScreen) {
+  const pts = lm.map(toScreen);
+  const palmLen = ddist(pts[0], pts[9]) || 1e-6;
+  const pinch = ddist(pts[4], pts[8]) / palmLen;
+  const palmC = [0, 5, 9, 13, 17].reduce((a, k) => ({ x: a.x + pts[k].x / 5, y: a.y + pts[k].y / 5 }), { x: 0, y: 0 });
+  const pinchPt = { x: (pts[4].x + pts[8].x) / 2, y: (pts[4].y + pts[8].y) / 2 };
+  // 畫面上的手掌大小（手掌長 × 手掌寬開根號）：手往鏡頭推近會變大，用來控制前後
+  const len2 = Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y), wid2 = Math.hypot(pts[5].x - pts[17].x, pts[5].y - pts[17].y);
+  const sizePx = Math.sqrt(len2 * wid2) || 1e-6;
+  const roll = Math.atan2(pts[9].y - pts[0].y, pts[9].x - pts[0].x);
+  let ext = 0;
+  for (const [tip, pip] of [[8, 6], [12, 10], [16, 14], [20, 18]]) if (ddist(pts[0], pts[tip]) > ddist(pts[0], pts[pip]) * 1.12) ext++;
+  return { pts, pinch, palmC, pinchPt, wrist: { x: pts[0].x, y: pts[0].y }, sizePx, roll, ext, open: ext >= 4 && pinch > 0.6 };
+}
+const MOVE_CELL = 0.55;    // 手移動幾個手掌大小＝一格
+const DEPTH_STEP = 1.22;   // 手掌在畫面上變大 22%＝往前一格
+const FLICK = 0.9;         // 旋轉撥動：捏著移動超過 0.9 個手掌大小
+const FLICK_DOM = 1.6;     // 主方向要比另一方向大 1.6 倍（斜撥不算）
+const TWIST = 0.9;         // 扭手腕超過約 52°
+const OPEN_ARM_T = 0.15, SWIPE_WIN = 0.4, SWIPE_DIST = 1.4, SWIPE_COOL = 0.6;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// 每隻手一個：把濾波後的手部資料轉成 grab／move／flick／release／swipe 事件
+class HandGesture {
+  constructor() {
+    this.pinch = new PinchHold();
+    this.fx = new OneEuro(1.2, 0.01); this.fy = new OneEuro(1.2, 0.01); this.fs = new OneEuro(0.8, 0.003);
+    this.fwx = new OneEuro(1.5, 0.01); this.fwy = new OneEuro(1.5, 0.01);
+    this.fcx = new OneEuro(1.5, 0.008); this.fcy = new OneEuro(1.5, 0.008); this.fr = new OneEuro(1.5, 0.3);
+    this.q = [new StepQ(0.2), new StepQ(0.2), new StepQ(0.25)];
+    this.start = null; this.openT = 0; this.hist = []; this.cool = 0; this.rollAcc = null; this.rawRoll = 0;
+    this.cx = 0; this.cy = 0; this.steps = [0, 0, 0]; this.open = false;
+  }
+  update(h, dt, now) {
+    const ev = [];
+    const x = this.fx.filter(h.palmC.x, dt), y = this.fy.filter(h.palmC.y, dt), size = this.fs.filter(h.sizePx, dt);
+    // 撥動旋轉看手腕位置：扭手腕時手腕幾乎不動，不會被誤判成左右撥
+    const wx = this.fwx.filter(h.wrist.x, dt), wy = this.fwy.filter(h.wrist.y, dt);
+    this.cx = this.fcx.filter(h.pinchPt.x, dt); this.cy = this.fcy.filter(h.pinchPt.y, dt);
+    if (this.rollAcc == null) this.rollAcc = h.roll; else this.rollAcc += wrapA(h.roll - this.rawRoll);
+    this.rawRoll = h.roll;
+    const roll = this.fr.filter(this.rollAcc, dt);
+    this.open = h.open;
+    const pe = this.pinch.update(h.pinch, dt);
+    if (pe === "down") {
+      this.start = { x, y, size }; this.fRef = { x: wx, y: wy }; this.rRef = roll;
+      this.q.forEach((q) => q.reset()); this.steps = [0, 0, 0];
+      ev.push({ type: "grab", x: this.cx, y: this.cy });
+    } else if (pe === "up") {
+      this.start = null; ev.push({ type: "release" });
+    } else if (this.pinch.down && this.start) {
+      const s0 = this.start.size;
+      const st = [this.q[0].update((x - this.start.x) / (s0 * MOVE_CELL)), this.q[1].update(-(y - this.start.y) / (s0 * MOVE_CELL)),
+        this.q[2].update(Math.log(size / s0) / Math.log(DEPTH_STEP))];
+      if (st.some((v, k) => v !== this.steps[k])) { this.steps = st; ev.push({ type: "move", sx: st[0], sy: st[1], sd: st[2] }); }
+      const dr = roll - this.rRef;
+      if (Math.abs(dr) > TWIST) { ev.push({ type: "flick", kind: "roll", dir: Math.sign(dr) }); this.rRef = roll; this.fRef = { x: wx, y: wy }; }
+      const fdx = (wx - this.fRef.x) / s0, fdy = (wy - this.fRef.y) / s0;
+      if (Math.abs(fdx) > FLICK && Math.abs(fdx) > FLICK_DOM * Math.abs(fdy)) { ev.push({ type: "flick", kind: "yaw", dir: Math.sign(fdx) }); this.fRef = { x: wx, y: wy }; }
+      else if (Math.abs(fdy) > FLICK && Math.abs(fdy) > FLICK_DOM * Math.abs(fdx)) { ev.push({ type: "flick", kind: "pitch", dir: fdy < 0 ? 1 : -1 }); this.fRef = { x: wx, y: wy }; }
+    }
+    // 張開手掌快速左右揮＝轉視角（用原始位置算速度，不經濾波延遲）
+    this.cool = Math.max(0, this.cool - dt);
+    if (!this.pinch.down && h.open) this.openT += dt; else { this.openT = 0; this.hist.length = 0; }
+    if (this.openT >= OPEN_ARM_T - 1e-9) {
+      this.hist.push({ t: now, x: h.palmC.x });
+      while (this.hist.length > 1 && now - this.hist[0].t > SWIPE_WIN) this.hist.shift();
+      const d = (h.palmC.x - this.hist[0].x) / h.sizePx;
+      if (this.cool <= 0 && Math.abs(d) > SWIPE_DIST) { ev.push({ type: "swipe", dir: Math.sign(d) }); this.cool = SWIPE_COOL; this.hist.length = 0; }
+    }
+    return ev;
+  }
+}
+// 手部追蹤：依位置配對；左右分邊越過中線 80·S 才換邊
+function matchTracks(tracks, hs, dt, W, S, mk) {
+  const prev = tracks.filter((t) => t.missT < 0.4);
+  const maxJump = 300 * S;
+  let best = { cost: Infinity, pairs: [] };
+  const rec = (hi, used, cost, pairs) => {
+    if (cost >= best.cost) return;
+    if (hi === hs.length) { best = { cost, pairs: [...pairs] }; return; }
+    for (const t of prev) {
+      if (used.has(t)) continue;
+      const d = Math.hypot(t.palm.x - hs[hi].palmC.x, t.palm.y - hs[hi].palmC.y);
+      if (d >= maxJump) continue;
+      used.add(t); pairs.push([hi, t]);
+      rec(hi + 1, used, cost + d, pairs);
+      pairs.pop(); used.delete(t);
+    }
+    rec(hi + 1, used, cost + maxJump, pairs);
+  };
+  rec(0, new Set(), 0, []);
+  for (const [hi, t] of best.pairs) hs[hi].track = t;
+  const next = [];
+  for (const h of hs) {
+    if (!h.track) h.track = Object.assign(mk(), { side: h.palmC.x < W / 2 ? 0 : 1 });
+    const t = h.track, hy = 80 * S;
+    if (t.side === 0 && h.palmC.x > W / 2 + hy) t.side = 1;
+    if (t.side === 1 && h.palmC.x < W / 2 - hy) t.side = 0;
+    t.palm = h.palmC; t.missT = 0;
+    next.push(t);
+  }
+  for (const t of tracks) if (!next.includes(t) && t.missT + dt < 0.4) { t.missT += dt; next.push(t); }
+  return next;
+}
+/*CORE-END*/
+
+// ===== 以下是畫面與輸入 =====
+const $ = (id) => document.getElementById(id);
+const video = $("video"), cv = $("game"), ui = $("ui"), g = ui.getContext("2d");
+const errBox = $("error"), camBtn = $("camBtn"), mouseBtn = $("mouseBtn");
+function showError(title, msg) { errBox.innerHTML = ""; const s = document.createElement("strong"); s.textContent = title; errBox.append(s, document.createTextNode(msg)); errBox.classList.add("show"); }
+
+let THREE = null;
+try { THREE = await import(THREE_URL); }
+catch (e) { console.error(e); camBtn.disabled = mouseBtn.disabled = true; showError("無法載入 three.js", "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net，再重新整理頁面。"); }
+
+const LEVEL_DATA = LEVELS.map((_, i) => buildLevel(i));
+const P_COLORS = ["#00e5ff", "#ff3df2"];
+const STORE_KEY = "hand-cube-progress-v1";
+function loadProgress() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || { cleared: {} }; } catch { return { cleared: {} }; } }
+function saveProgress() { try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch {} }
+let progress = loadProgress();
+if (!progress.cleared) progress.cleared = {};
+const isUnlocked = (i) => i === 0 || progress.cleared[i - 1] != null || progress.cleared[i] != null;
+
+// ---- 音效（WebAudio 即時合成） ----
+let actx = null;
+function audio() { try { actx = actx || new AudioContext(); actx.resume(); } catch {} }
+function beep(freqs, dur = 0.08, type = "triangle", vol = 0.12, gap = 0.07) {
+  if (!actx) return;
+  const t0 = actx.currentTime;
+  freqs.forEach((f, i) => {
+    const o = actx.createOscillator(), gn = actx.createGain(), t = t0 + i * gap;
+    o.type = type; o.frequency.value = f;
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vol, t + 0.01); gn.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(gn).connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+  });
+}
+const sfx = {
+  pick: () => beep([660], 0.06), drop: () => beep([520, 780], 0.08, "triangle", 0.1, 0.04), rot: () => beep([880], 0.04, "sine", 0.08),
+  bad: () => beep([180, 140], 0.14, "sawtooth", 0.07, 0.08), win: () => beep([523, 659, 784, 1047, 1319], 0.3, "triangle", 0.12, 0.09),
+};
+
+// ===== 3D 場景 =====
+let W = innerWidth, H = innerHeight, S = 1, DPR = 1;
+let renderer = null, boxGeo, edgeGeo, unitGeo, unitEdge, ray;
+const game = { mode: "menu", duo: false, input: null, clock: 0, paused: false, rounds: 3, round: 0, roundOver: false, countdown: 0, timers: [], levelIdx: 0 };
+const players = [0, 1].map(makePlayer);
+function makePlayer(i) {
+  return { i, color: P_COLORS[i], scene: null, camera: null, root: null, cam: { yaw: 0.7, pitch: 0.62, dist: 16, tYaw: 0.7, tPitch: 0.62, tDist: 16 },
+    puz: null, groups: [], meshes: [], tFill: new Map(), held: null, sel: -1, hover: -1, hintT: 0, hintIdx: -1, hintGroup: null, shadow: null,
+    solved: false, score: 0, time: 0, hints: 0, parts: [], winT: 0, msg: null, rect: { x: 0, y: 0, w: 1, h: 1 }, shake: 0 };
+}
+if (THREE) {
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setScissorTest(true);
+  boxGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9); edgeGeo = new THREE.EdgesGeometry(boxGeo);
+  unitGeo = new THREE.BoxGeometry(1, 1, 1); unitEdge = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.96, 0.96, 0.96));
+  ray = new THREE.Raycaster();
+  for (const P of players) {
+    P.scene = new THREE.Scene();
+    P.scene.add(new THREE.HemisphereLight(0xc8dcff, 0x1a1030, 1.3));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.7); dl.position.set(6, 12, 8); P.scene.add(dl);
+    P.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 300);
+    P.root = new THREE.Group(); P.scene.add(P.root);
+  }
+}
+function resize() {
+  W = innerWidth; H = innerHeight; S = Math.min(W / 1280, H / 800) || 1; DPR = Math.min(devicePixelRatio || 1, 2);
+  ui.width = Math.round(W * DPR); ui.height = Math.round(H * DPR);
+  if (renderer) { renderer.setPixelRatio(DPR); renderer.setSize(W, H, false); }
+  layoutViews();
+}
+function layoutViews() {
+  if (game.duo) { players[0].rect = { x: 0, y: 0, w: W / 2, h: H }; players[1].rect = { x: W / 2, y: 0, w: W / 2, h: H }; }
+  else players[0].rect = { x: 0, y: 0, w: W, h: H };
+}
+addEventListener("resize", resize);
+
+const disposeTree = (o) => o.traverse((c) => { if (c.material) [].concat(c.material).forEach((m) => m.dispose()); if (c.geometry && c.geometry !== boxGeo && c.geometry !== edgeGeo && c.geometry !== unitGeo && c.geometry !== unitEdge) c.geometry.dispose(); });
+function lineGeo(segs) { const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(segs, 3)); return g2; }
+
+function loadLevel(P, idx) {
+  const L = LEVEL_DATA[idx];
+  for (const c of [...P.root.children]) { P.root.remove(c); disposeTree(c); }
+  for (const p of P.parts) { P.scene.remove(p.obj); disposeTree(p.obj); }
+  P.parts = []; P.puz = newPuzzle(L); P.held = null; P.sel = -1; P.hover = -1; P.hintT = 0; P.hintIdx = -1;
+  P.solved = false; P.time = 0; P.hints = 0; P.winT = 0; P.msg = null; P.shake = 0;
+  const [dx, dy, dz] = L.dims, b = L.bounds;
+  P.root.position.set(-dx / 2, 0, -dz / 2);
+  // 地面格線（整個工作範圍）＋目標底下的亮框
+  const segs = [];
+  for (let x = b.x0; x <= b.x1 + 1; x++) segs.push(x, 0, b.z0, x, 0, b.z1 + 1);
+  for (let z = b.z0; z <= b.z1 + 1; z++) segs.push(b.x0, 0, z, b.x1 + 1, 0, z);
+  P.root.add(new THREE.LineSegments(lineGeo(segs), new THREE.LineBasicMaterial({ color: 0x4a3f8f, transparent: true, opacity: 0.35 })));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(b.x1 - b.x0 + 1, b.z1 - b.z0 + 1), new THREE.MeshBasicMaterial({ color: 0x0b0a22, transparent: true, opacity: 0.55, depthWrite: false }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set((b.x0 + b.x1 + 1) / 2, -0.01, (b.z0 + b.z1 + 1) / 2); P.root.add(floor);
+  // 目標：每格半透明方塊＋去重的格線
+  P.tFill = new Map();
+  const tMat = new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.09, depthWrite: false });
+  const eSet = new Set(), eSegs = [];
+  for (const c of L.target) {
+    const m = new THREE.Mesh(unitGeo, tMat); m.position.set(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5); P.root.add(m); P.tFill.set(ck(c), m);
+    for (const [a, bb] of [[0, 1], [0, 2], [1, 2]]) {
+      const e = [0, 1, 2].find((v) => v !== a && v !== bb);
+      for (const u of [0, 1]) for (const v of [0, 1]) {
+        const p0 = [...c]; p0[a] += u; p0[bb] += v; const p1 = [...p0]; p1[e] += 1;
+        const k = ck(p0) + ">" + ck(p1); if (eSet.has(k)) continue; eSet.add(k); eSegs.push(...p0, ...p1);
+      }
+    }
+  }
+  P.tLines = new THREE.LineSegments(lineGeo(eSegs), new THREE.LineBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.5 }));
+  P.root.add(P.tLines);
+  // 積木
+  P.groups = []; P.meshes = [];
+  L.pieces.forEach((pc, i) => {
+    const grp = new THREE.Group(), col = new THREE.Color(pc.color);
+    const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.3, roughness: 0.35, metalness: 0.15 });
+    const lmat = new THREE.LineBasicMaterial({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.55) });
+    pc.sol.forEach((_, ci) => {
+      const m = new THREE.Mesh(boxGeo, mat); m.userData = { pi: i, ci }; grp.add(m); P.meshes.push(m);
+      const ln = new THREE.LineSegments(edgeGeo, lmat); m.add(ln);
+    });
+    grp.userData = { mat, lmat, base: col, off: new THREE.Vector3() };
+    P.root.add(grp); P.groups.push(grp);
+    syncPiece(P, i, null);
+  });
+  // 拿著積木時的地面投影
+  P.shadow = new THREE.Group(); P.root.add(P.shadow);
+  const shMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false });
+  for (let k = 0; k < 8; k++) { const s = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), shMat); s.rotation.x = -Math.PI / 2; s.visible = false; P.shadow.add(s); }
+  // 提示用的虛影
+  P.hintGroup = new THREE.Group(); P.hintGroup.visible = false; P.root.add(P.hintGroup);
+  const ext = Math.max(b.x1 - b.x0, b.z1 - b.z0) + 1;
+  P.cam.tDist = P.cam.dist = ext * 1.05 + 4; P.cam.yaw = P.cam.tYaw = 0.7; P.cam.pitch = P.cam.tPitch = 0.66;
+  P.lookY = dy * 0.4;
+  updateTargetFill(P);
+}
+// 把積木的格點座標同步到 3D；moved＝這次平移量（做滑順動畫用）
+function syncPiece(P, i, moved) {
+  const grp = P.groups[i], cells = P.puz.cells[i];
+  grp.children.forEach((m, ci) => { const c = cells[ci]; m.position.set(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5); });
+  if (moved) grp.userData.off.sub(new THREE.Vector3(...moved)); else if (moved === null) grp.userData.off.set(0, 0, 0);
+  else grp.userData.off.multiplyScalar(0.3);
+  updateTargetFill(P);
+}
+function updateTargetFill(P) {
+  const occ = new Set(); P.puz.cells.forEach((cs) => cs.forEach((c) => occ.add(ck(c))));
+  for (const [k, m] of P.tFill) m.visible = !occ.has(k);
+}
+function setCells(P, i, cells) {
+  const old = P.puz.cells[i], ns = cells.map((c) => [...c]);
+  const d = subV(ns[0], old[0]), same = old.every((c, k) => ck(addV(c, d)) === ck(ns[k]));
+  P.puz.cells[i] = ns; syncPiece(P, i, same ? d : undefined);
+}
+
+// ---- 拿取／放下／旋轉（滑鼠、觸控、手勢共用） ----
+function toast(P, text, bad = false) { P.msg = { text, t: 1.8, bad }; }
+const REASON = { overlap: "和其他積木重疊了", partial: "有一部分超出目標形狀", oob: "超出可擺放的範圍" };
+function canAct(P) { return game.mode === "play" && !game.paused && !P.solved && game.countdown <= 0 && !(game.duo && game.roundOver); }
+function beginHold(P, i, src, track = null) {
+  if (!canAct(P) || P.held) return false;
+  const cells = P.puz.cells[i].map((c) => [...c]);
+  P.held = { i, src, track, base: cells, start: cells.map((c) => [...c]), off: [0, 0, 0], axes: camAxes(P.cam.yaw) };
+  P.sel = i; sfx.pick();
+  return true;
+}
+function heldCells(P) {
+  const h = P.held;
+  return clampToBounds(translate(h.base, h.off), P.puz.level.bounds);
+}
+function updateHeld(P) { if (P.held) setCells(P, P.held.i, heldCells(P)); }
+function endHold(P) {
+  const h = P.held; if (!h) return;
+  P.held = null;
+  const cells = P.puz.cells[h.i];
+  P.puz.cells[h.i] = h.start;   // 先還原，再用規則檢查新位置
+  const st = tryPlace(P.puz, h.i, cells);
+  if (isValidStatus(st)) { syncPiece(P, h.i, undefined); sfx.drop(); checkSolved(P); }
+  else { P.puz.cells[h.i] = h.start.map((c) => [...c]); syncPiece(P, h.i, undefined); toast(P, REASON[st] + "，退回原位", true); P.shake = 0.35; sfx.bad(); }
+}
+function rotatePiece(P, kind, dir) {
+  if (!canAct(P)) return;
+  const r = rotFor(kind, dir, P.cam.yaw); if (!r) return;
+  if (P.held) {
+    const piv = subV(pivotOf(P.puz.cells[P.held.i]), P.held.off);
+    P.held.base = rotateCells(P.held.base, r.axis, r.dir, piv); updateHeld(P); sfx.rot(); return;
+  }
+  const i = P.sel; if (i < 0) { toast(P, "先點一下要轉的積木"); return; }
+  applyStatic(P, i, clampToBounds(rotateCells(P.puz.cells[i], r.axis, r.dir), P.puz.level.bounds), sfx.rot);
+}
+function liftPiece(P, dy) {
+  if (!canAct(P)) return;
+  if (P.held) { P.held.off = addV(P.held.off, [0, dy, 0]); updateHeld(P); return; }
+  if (P.sel < 0) { toast(P, "先點一下要移動的積木"); return; }
+  applyStatic(P, P.sel, translate(P.puz.cells[P.sel], [0, dy, 0]), sfx.rot);
+}
+function applyStatic(P, i, cells, ok) {
+  const st = pieceStatus(P.puz, i, cells);
+  if (st === "oob") { P.shake = 0.25; sfx.bad(); return; }
+  if (!isValidStatus(st)) { toast(P, REASON[st], true); P.shake = 0.3; sfx.bad(); return; }
+  tryPlace(P.puz, i, cells); syncPiece(P, i, undefined); ok(); checkSolved(P);
+}
+function resetPuzzle(P) {
+  if (!canAct(P)) return;
+  P.held = null; P.puz.level.pieces.forEach((pc, i) => { P.puz.cells[i] = pc.start.map((c) => [...c]); syncPiece(P, i, undefined); });
+  P.sel = -1; toast(P, "積木已放回起點");
+}
+function showHint(P) {
+  if (!canAct(P)) return;
+  const L = P.puz.level;
+  const off = (j) => L.pieces[j].sol.map(ck).join("|") !== P.puz.cells[j].map(ck).join("|");
+  let i = P.sel >= 0 && off(P.sel) ? P.sel : L.pieces.findIndex((_, j) => off(j));
+  if (i < 0) return;
+  P.hints++; P.hintIdx = i; P.hintT = 4; P.sel = i;
+  for (const c of [...P.hintGroup.children]) { P.hintGroup.remove(c); disposeTree(c); }
+  const col = new THREE.Color(L.pieces[i].color);
+  const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.3, depthWrite: false });
+  const lmat = new THREE.LineBasicMaterial({ color: col });
+  for (const c of L.pieces[i].sol) { const m = new THREE.Mesh(boxGeo, mat); m.position.set(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5); m.add(new THREE.LineSegments(edgeGeo, lmat)); P.hintGroup.add(m); }
+  P.hintGroup.visible = true;
+  toast(P, "提示：閃爍的虛影是這塊積木的正確位置與方向");
+}
+function checkSolved(P) {
+  updateTargetFill(P);
+  if (P.solved || !isSolved(P.puz)) return;
+  P.solved = true; P.held = null; P.winT = 2.2; P.hintT = 0; sfx.win(); celebrate(P);
+  if (game.duo) onDuoSolved(P);
+  else {
+    const prevBest = progress.cleared[game.levelIdx];
+    if (prevBest == null || P.time < prevBest) progress.cleared[game.levelIdx] = Math.round(P.time * 10) / 10;
+    saveProgress(); renderLevels();
+    later(1.6, () => showWin(P, prevBest));
+  }
+}
+function celebrate(P) {
+  const L = P.puz.level, n = 320, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = [];
+  for (let k = 0; k < n; k++) {
+    const c = L.target[k % L.target.length], cc = new THREE.Color(k % 3 ? L.pieces[k % L.pieces.length].color : P.color);
+    pos.set([c[0] + Math.random(), c[1] + Math.random(), c[2] + Math.random()], k * 3); col.set([cc.r, cc.g, cc.b], k * 3);
+    const a = Math.random() * 6.283, s = 2 + Math.random() * 6;
+    vel.push([Math.cos(a) * s, 3 + Math.random() * 7, Math.sin(a) * s]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const obj = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.22, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  obj.position.copy(P.root.position); P.scene.add(obj); P.parts.push({ obj, vel, t: 0 });
+}
+
+// ---- 每格更新 ----
+function updatePlayer(P, dt) {
+  const c = P.cam, k = 1 - Math.exp(-dt * 8);
+  c.tPitch = clamp(c.tPitch, 0.2, 1.25); c.tDist = clamp(c.tDist, 6, 60);
+  c.yaw += (c.tYaw - c.yaw) * k; c.pitch += (c.tPitch - c.pitch) * k; c.dist += (c.tDist - c.dist) * k;
+  if (P.winT > 0) c.tYaw += dt * 0.5;
+  const cam = P.camera; if (!cam) return;
+  const look = new THREE.Vector3(0, P.lookY || 0, 0);
+  cam.position.set(look.x + c.dist * Math.cos(c.pitch) * Math.sin(c.yaw), look.y + c.dist * Math.sin(c.pitch), look.z + c.dist * Math.cos(c.pitch) * Math.cos(c.yaw));
+  if (P.shake > 0) { P.shake -= dt; cam.position.x += Math.sin(game.clock * 70) * P.shake * 0.4; }
+  cam.lookAt(look);
+  cam.aspect = P.rect.w / Math.max(1, P.rect.h); cam.updateProjectionMatrix();
+  if (!P.puz) return;
+  if (game.mode === "play" && !game.paused && !P.solved && game.countdown <= 0 && !(game.duo && game.roundOver)) P.time += dt;
+  const held = P.held, hs = held ? pieceStatus(P.puz, held.i, P.puz.cells[held.i]) : null;
+  P.groups.forEach((grp, i) => {
+    const u = grp.userData; u.off.multiplyScalar(Math.exp(-dt * 18)); grp.position.copy(u.off);
+    let ei = 0.3, col = u.base;
+    if (P.winT > 0) ei = 0.5 + 0.5 * Math.sin(game.clock * 10 - i);
+    else if (held && held.i === i) { ei = 0.75; if (!isValidStatus(hs)) col = BAD_COLOR; }
+    else if (i === P.hover) ei = 0.6;
+    u.mat.emissive.copy(col); u.mat.emissiveIntensity = ei; u.mat.color.copy(col);
+    u.lmat.color.set(i === P.sel ? 0xffffff : u.base.clone().lerp(WHITE, 0.55));
+    grp.scale.setScalar(held && held.i === i ? 1.04 : 1);
+  });
+  // 拿著積木時在地面投影
+  P.shadow.children.forEach((s, k) => {
+    const cs = held ? P.puz.cells[held.i] : null, cc = cs && cs[k];
+    s.visible = !!cc && cc[1] > 0;
+    if (cc) s.position.set(cc[0] + 0.5, 0.02, cc[2] + 0.5);
+  });
+  if (P.hintT > 0) { P.hintT -= dt; P.hintGroup.visible = P.hintT > 0 && Math.sin(game.clock * 9) > -0.3; }
+  if (P.tLines) P.tLines.material.opacity = P.winT > 0 ? 0.5 + 0.5 * Math.sin(game.clock * 14) : 0.5;
+  if (P.winT > 0) P.winT -= dt;
+  for (const p of P.parts) {
+    p.t += dt; const a = p.obj.geometry.attributes.position;
+    for (let j = 0; j < p.vel.length; j++) { const v = p.vel[j]; v[1] -= 9 * dt; a.array[j * 3] += v[0] * dt; a.array[j * 3 + 1] += v[1] * dt; a.array[j * 3 + 2] += v[2] * dt; }
+    a.needsUpdate = true; p.obj.material.opacity = Math.max(0, 1 - p.t / 1.8);
+  }
+  P.parts = P.parts.filter((p) => { if (p.t < 1.8) return true; P.scene.remove(p.obj); disposeTree(p.obj); return false; });
+  if (P.msg) { P.msg.t -= dt; if (P.msg.t <= 0) P.msg = null; }
+}
+let BAD_COLOR = null, WHITE = null;
+if (THREE) { BAD_COLOR = new THREE.Color("#ff2b4a"); WHITE = new THREE.Color(0xffffff); }
+
+// 螢幕座標 → 該玩家視窗內的積木
+function pick(P, x, y) {
+  if (!P.camera || !P.puz) return null;
+  const r = P.rect, ndc = new THREE.Vector2(((x - r.x) / r.w) * 2 - 1, -((y - r.y) / r.h) * 2 + 1);
+  ray.setFromCamera(ndc, P.camera);
+  const hit = ray.intersectObjects(P.meshes, false)[0];
+  return hit ? { i: hit.object.userData.pi, ci: hit.object.userData.ci, point: hit.point } : null;
+}
+function rayPlane(P, x, y, plane) {
+  const r = P.rect, ndc = new THREE.Vector2(((x - r.x) / r.w) * 2 - 1, -((y - r.y) / r.h) * 2 + 1);
+  ray.setFromCamera(ndc, P.camera);
+  const out = new THREE.Vector3(); return ray.ray.intersectPlane(plane, out) ? out : null;
+}
+const activePlayers = () => (game.duo ? players : [players[0]]);
+const playerAt = (x) => (game.duo && x >= W / 2 ? players[1] : players[0]);
+
+// ===== 滑鼠／觸控 =====
+let drag = null;
+cv.addEventListener("pointerdown", (e) => {
+  audio();
+  if (game.mode !== "play" || game.paused) return;
+  const P = playerAt(e.clientX);
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  const hit = e.button === 0 && canAct(P) && !P.held ? pick(P, e.clientX, e.clientY) : null;
+  if (hit) {
+    beginHold(P, hit.i, "mouse");
+    const cell = P.puz.cells[hit.i][hit.ci];
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(cell[1] + 0.5));
+    drag = { kind: "piece", P, id: e.pointerId, plane, s: rayPlane(P, e.clientX, e.clientY, plane), shift: e.shiftKey, x: e.clientX, y: e.clientY };
+  } else drag = { kind: "orbit", P, id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
+});
+cv.addEventListener("pointermove", (e) => {
+  if (!drag) { if (game.mode === "play" && game.input !== "hand") { const P = playerAt(e.clientX); const h = pick(P, e.clientX, e.clientY); P.hover = h ? h.i : -1; } return; }
+  if (e.pointerId !== drag.id) return;
+  const P = drag.P;
+  if (drag.kind === "orbit") {
+    P.cam.tYaw -= (e.clientX - drag.x) * 0.008; P.cam.tPitch += (e.clientY - drag.y) * 0.006;
+    drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  if (!P.held || P.held.src !== "mouse") return;
+  if (e.shiftKey !== drag.shift) {   // 按住 Shift 拖曳＝上下移動
+    drag.shift = e.shiftKey; P.held.base = P.puz.cells[P.held.i].map((c) => [...c]); P.held.off = [0, 0, 0];
+    const cell = P.held.base[0];
+    if (drag.shift) { const n = new THREE.Vector3(P.camera.position.x, 0, P.camera.position.z).normalize(); drag.plane = new THREE.Plane(n, 0); drag.plane.constant = -n.dot(new THREE.Vector3(cell[0] + 0.5 + P.root.position.x, 0, cell[2] + 0.5 + P.root.position.z)); }
+    else drag.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(cell[1] + 0.5));
+    drag.s = rayPlane(P, e.clientX, e.clientY, drag.plane);
+  }
+  const m = rayPlane(P, e.clientX, e.clientY, drag.plane);
+  if (!m || !drag.s) return;
+  const d = m.clone().sub(drag.s);
+  P.held.off = drag.shift ? [0, Math.round(d.y), 0] : [Math.round(d.x), P.held.off[1], Math.round(d.z)];
+  updateHeld(P);
+});
+function endDrag(e) {
+  if (!drag || (e && e.pointerId !== drag.id)) return;
+  const P = drag.P;
+  if (drag.kind === "piece" && P.held && P.held.src === "mouse") endHold(P);
+  else if (drag.kind === "orbit" && drag.moved < 6 && e && e.button === 0) P.sel = -1;   // 點空白處取消選取
+  drag = null;
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (game.mode !== "play") return;
+  const P = playerAt(e.clientX);
+  if (P.held && P.held.src === "mouse") { const dy = e.deltaY < 0 ? 1 : -1; if (drag?.shift) return; P.held.off = addV(P.held.off, [0, dy, 0]); updateHeld(P); }
+  else P.cam.tDist *= e.deltaY > 0 ? 1.1 : 0.9;
+}, { passive: false });
+
+const KEYS = [
+  { yaw: ["q", "e"], pitch: ["s", "w"], roll: ["a", "d"], lift: ["f", "r"], hint: "h" },
+  { yaw: ["u", "o"], pitch: ["k", "i"], roll: ["j", "l"], lift: [";", "p"], hint: "n" },
+];
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { if (game.mode === "play") (game.paused ? resume() : pause()); return; }
+  if (game.mode !== "play" || game.paused || e.repeat) return;
+  const k = e.key.toLowerCase();
+  KEYS.forEach((m, pi) => {
+    if (pi === 1 && !game.duo) return;
+    const P = players[pi];
+    for (const kind of ["yaw", "pitch", "roll"]) { const j = m[kind].indexOf(k); if (j >= 0) rotatePiece(P, kind, j ? 1 : -1); }
+    const j = m.lift.indexOf(k); if (j >= 0) liftPiece(P, j ? 1 : -1);
+    if (k === m.hint) showHint(P);
+  });
+});
+
+// 每位玩家的工具列
+const TOOL_BTNS = [
+  ["yaw", -1, "⟲", "水平左轉"], ["yaw", 1, "⟳", "水平右轉"], ["pitch", 1, "⤒", "往前上翻"], ["pitch", -1, "⤓", "往下翻"],
+  ["roll", -1, "↶", "向左側翻"], ["roll", 1, "↷", "向右側翻"], ["sep"], ["lift", 1, "▲", "升高一格"], ["lift", -1, "▼", "降低一格"],
+  ["sep"], ["hint", 0, "💡 提示", "顯示一塊積木的正確位置"], ["reset", 0, "↺ 重來", "全部積木放回起點"],
+];
+document.querySelectorAll(".tools").forEach((bar) => {
+  const P = players[+bar.dataset.p];
+  for (const [act, dir, label, title] of TOOL_BTNS) {
+    if (act === "sep") { const s = document.createElement("span"); s.className = "sep"; bar.appendChild(s); continue; }
+    const b = document.createElement("button"); b.textContent = label; b.title = title; b.className = "alt";
+    b.addEventListener("click", () => {
+      audio();
+      if (act === "lift") liftPiece(P, dir); else if (act === "hint") showHint(P); else if (act === "reset") resetPuzzle(P); else rotatePiece(P, act, dir);
+    });
+    bar.appendChild(b);
+  }
+});
+
+// ===== 手部偵測 =====
+let mp = null, landmarker = null, lastVideoTime = -1, lastDet = 0, tracks = [], hands = [], nextTrackId = 1;
+function toScreen(lm) {
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: W - (lm.x * vw * s + ox), y: lm.y * vh * s + oy, z: (lm.z || 0) * vw * s };   // 鏡像
+}
+const mkTrack = () => ({ id: nextTrackId++, g: new HandGesture(), role: null, P: null, missT: 0, side: 0, palm: { x: 0, y: 0 } });
+function processHands(res, nowMs) {
+  const dt = lastDet ? clamp((nowMs - lastDet) / 1000, 1 / 120, 0.2) : 1 / 30;
+  lastDet = nowMs;
+  let hs = (res?.landmarks || []).map((lm) => analyzeHand(lm, toScreen));
+  hs = hs.filter((h, i) => !hs.some((o, j) => j < i && Math.hypot(o.palmC.x - h.palmC.x, o.palmC.y - h.palmC.y) < 40 * S));
+  tracks = matchTracks(tracks, hs, dt, W, S, mkTrack);
+  // 手不見了：手上拿的積木就地放下
+  for (const P of players) if (P.held?.src === "hand" && !tracks.includes(P.held.track)) endHold(P);
+  for (const h of hs) handleHand(h, dt, nowMs / 1000);
+  hands = hs;
+}
+function handleHand(h, dt, now) {
+  const t = h.track, P = game.duo ? players[t.side] : players[0];
+  if (t.P && t.P !== P) { if (t.P.held?.track === t) endHold(t.P); t.role = null; }
+  t.P = P;
+  const evs = t.g.update(h, dt, now);
+  const r = P.rect;
+  t.cx = clamp(t.g.cx, r.x + 4, r.x + r.w - 4); t.cy = clamp(t.g.cy, 4, H - 4);
+  if (game.mode !== "play") return;
+  if (!t.role && !P.held) { const hv = pick(P, t.cx, t.cy); P.hover = hv ? hv.i : -1; }
+  for (const e of evs) {
+    if (e.type === "grab") {
+      if (!canAct(P)) { t.role = null; continue; }
+      if (P.held) t.role = P.held.src === "hand" && P.held.track !== t ? "rotate" : null;
+      else {
+        const hit = pick(P, t.cx, t.cy);
+        if (hit && beginHold(P, hit.i, "hand", t)) t.role = "grab";
+        else t.role = P.sel >= 0 ? "rotate" : null;
+      }
+    } else if (e.type === "move") {
+      if (t.role === "grab" && P.held?.track === t) {
+        const a = P.held.axes;
+        P.held.off = [0, 1, 2].map((k) => a.right[k] * e.sx + a.up[k] * e.sy + a.toCam[k] * e.sd);
+        updateHeld(P);
+      }
+    } else if (e.type === "flick") {
+      if (t.role === "rotate") rotatePiece(P, e.kind, e.dir);
+    } else if (e.type === "release") {
+      if (t.role === "grab" && P.held?.track === t) endHold(P);
+      t.role = null;
+    } else if (e.type === "swipe") {
+      if (!t.role) P.cam.tYaw -= e.dir * Math.PI / 4;
+    }
+  }
+}
+function updateStatus() {
+  if (game.input !== "hand") return;
+  const n = hands.length, st = $("status");
+  st.dataset.s = n ? "ok" : "warn";
+  $("stText").textContent = n ? `偵測到 ${n} 隻手` : "看不到手";
+  $("stSub").textContent = n ? "捏住積木拿起、放開放下；另一手捏住撥動＝旋轉；張開手掌快揮＝轉視角" : "把手舉到鏡頭前，離鏡頭約一個手臂遠";
+}
+
+// ===== 2D 疊圖：手的游標、倒數、訊息 =====
+function drawUI() {
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (game.mode !== "play") return;
+  if (game.duo) {
+    g.strokeStyle = "rgba(255,255,255,.18)"; g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.stroke();
+    for (const P of players) { g.fillStyle = P.color; g.font = `900 ${Math.round(22 * Math.max(S, 0.7))}px "Segoe UI", sans-serif`; g.textAlign = P.i ? "right" : "left"; g.fillText(`P${P.i + 1}`, P.i ? P.rect.x + P.rect.w - 16 : P.rect.x + 16, 34); }
+  }
+  for (const P of activePlayers()) {
+    const cx = P.rect.x + P.rect.w / 2;
+    if (game.countdown > 0) {
+      g.textAlign = "center"; g.font = `900 ${Math.round(120 * Math.max(S, 0.6))}px "Segoe UI", sans-serif`;
+      g.fillStyle = P.color; g.shadowColor = P.color; g.shadowBlur = 30; g.fillText(String(Math.ceil(game.countdown)), cx, H * 0.45); g.shadowBlur = 0;
+    }
+    if (P.msg) {
+      g.globalAlpha = Math.min(1, P.msg.t * 2); g.textAlign = "center"; g.font = `700 ${Math.round(17 * Math.max(S, 0.75))}px "Segoe UI", "Microsoft JhengHei", sans-serif`;
+      const w = g.measureText(P.msg.text).width + 28, y = H - 120 * Math.max(S, 0.7);
+      g.fillStyle = "rgba(8,10,24,.85)"; g.fillRect(cx - w / 2, y - 22, w, 34);
+      g.fillStyle = P.msg.bad ? "#ff8aa0" : "#e2e8ff"; g.fillText(P.msg.text, cx, y); g.globalAlpha = 1;
+    }
+    if (P.solved && (game.duo || P.winT > 0)) {
+      g.textAlign = "center"; g.font = `900 ${Math.round(64 * Math.max(S, 0.6))}px "Segoe UI", "Microsoft JhengHei", sans-serif`;
+      g.fillStyle = "#fff"; g.shadowColor = P.color; g.shadowBlur = 40; g.fillText("完成！", cx, H * 0.3); g.shadowBlur = 0;
+    }
+  }
+  if (game.input === "hand") {
+    for (const h of hands) {
+      const t = h.track; if (!t || t.cx == null) continue;
+      const col = game.duo ? players[t.side].color : "#2ef2c4", pinched = t.g.pinch.down;
+      g.strokeStyle = col; g.globalAlpha = 0.35; g.lineWidth = 2;
+      for (const [a, b] of [[0, 5], [5, 9], [9, 13], [13, 17], [0, 17], [5, 8], [9, 12], [13, 16], [17, 20], [0, 4]]) { g.beginPath(); g.moveTo(h.pts[a].x, h.pts[a].y); g.lineTo(h.pts[b].x, h.pts[b].y); g.stroke(); }
+      g.globalAlpha = 1;
+      const rr = (pinched ? 10 : 16) * Math.max(S, 0.7);
+      g.beginPath(); g.arc(t.cx, t.cy, rr, 0, 6.283); g.lineWidth = 3; g.shadowColor = col; g.shadowBlur = 14; g.stroke();
+      if (pinched) { g.fillStyle = col; g.fill(); }
+      g.shadowBlur = 0;
+      g.font = `700 ${Math.round(14 * Math.max(S, 0.75))}px "Segoe UI", "Microsoft JhengHei", sans-serif`; g.textAlign = "left"; g.fillStyle = col;
+      const tag = t.role === "grab" ? "拿著" : t.role === "rotate" ? "⟳ 撥動旋轉" : t.g.open ? "✋ 揮動轉視角" : "";
+      if (tag) g.fillText(tag, t.cx + rr + 6, t.cy + 5);
+    }
+  }
+}
+
+// ===== 遊戲流程 =====
+function later(sec, fn) { game.timers.push({ at: game.clock + sec, fn }); }
+function setHud() {
+  document.body.classList.toggle("playing", game.mode === "play");
+  document.body.classList.toggle("duo", game.duo);
+  document.body.classList.toggle("hand", game.input === "hand");
+  $("topbar").classList.add("show");
+  document.querySelector('.tools[data-p="0"]').classList.add("show");
+  document.querySelector('.tools[data-p="1"]').classList.toggle("show", game.duo);
+  $("status").classList.toggle("show", game.input === "hand");
+}
+function updateTopbar() {
+  if (game.mode !== "play") return;
+  if (game.duo) {
+    $("tbName").innerHTML = `<span class="score"><span class="p1c">P1 ${players[0].score}</span> : <span class="p2c">${players[1].score} P2</span></span>`;
+    $("tbInfo").textContent = `第 ${game.round + 1} 局／${game.rounds} 局・${LEVEL_DATA[game.levelIdx].name}`;
+  } else {
+    const P = players[0], L = LEVEL_DATA[game.levelIdx];
+    $("tbName").textContent = `第 ${game.levelIdx + 1} 關・${L.name}`;
+    $("tbInfo").textContent = `${L.pieces.length} 塊｜⏱ ${P.time.toFixed(1)} 秒｜移動 ${P.puz?.moves ?? 0}`;
+  }
+}
+function hideOverlays() { ["menu", "pause", "win"].forEach((id) => $(id).classList.add("hidden")); }
+function startLevel(idx) {
+  game.duo = false; game.mode = "play"; game.paused = false; game.levelIdx = idx; game.countdown = 0; game.timers = [];
+  layoutViews(); loadLevel(players[0], idx); hideOverlays(); setHud();
+  toast(players[0], game.input === "hand" ? "捏住積木拿起來，塞進中間的半透明形狀" : "拖曳積木放進中間的半透明形狀");
+}
+function startDuo() {
+  game.duo = true; game.mode = "play"; game.paused = false; game.round = 0; game.timers = [];
+  players.forEach((P) => (P.score = 0));
+  layoutViews(); hideOverlays(); setHud(); nextRound();
+}
+function nextRound() {
+  game.levelIdx = DUO_ROUNDS[game.rounds][game.round];
+  game.roundOver = false; game.countdown = 3;
+  players.forEach((P) => loadLevel(P, game.levelIdx));
+}
+function onDuoSolved(P) {
+  if (game.roundOver) return;
+  game.roundOver = true; P.score++;
+  const O = players[1 - P.i]; toast(O, `P${P.i + 1} 先完成這一局`, true);
+  const need = Math.floor(game.rounds / 2) + 1;
+  if (P.score >= need || game.round + 1 >= game.rounds) later(2.6, showDuoResult);
+  else later(2.8, () => { game.round++; nextRound(); });
+}
+function showDuoResult() {
+  game.mode = "result"; setHud();
+  const [a, b] = players.map((P) => P.score);
+  const w = a === b ? null : a > b ? 0 : 1;
+  $("winTitle").textContent = "比賽結束";
+  $("winBody").innerHTML = `<div class="winner" style="color:${w == null ? "#e2e8ff" : P_COLORS[w]}">${w == null ? "平手" : `P${w + 1} 獲勝！`}</div>
+    <div class="big"><span class="p1c">${a}</span> : <span class="p2c">${b}</span></div><p style="margin:8px 0 16px">共 ${game.round + 1} 局</p>`;
+  $("nextBtn").style.display = "none"; $("againBtn").textContent = "再比一場";
+  $("win").classList.remove("hidden");
+}
+function showWin(P, prevBest) {
+  game.mode = "result"; setHud();
+  const L = LEVEL_DATA[game.levelIdx], last = game.levelIdx >= LEVEL_DATA.length - 1;
+  $("winTitle").textContent = last ? "全部破關！" : "過關！";
+  $("winBody").innerHTML = `<p>第 ${game.levelIdx + 1} 關・${L.name}${prevBest == null || P.time < prevBest ? "　<b style='color:var(--amber)'>新紀錄</b>" : ""}</p>
+    <div class="stats"><div><b>${P.time.toFixed(1)}</b><small>秒</small></div><div><b>${P.puz.moves}</b><small>移動次數</small></div><div><b>${P.hints}</b><small>提示</small></div></div>`;
+  $("nextBtn").style.display = last ? "none" : ""; $("againBtn").textContent = "再玩一次";
+  $("win").classList.remove("hidden");
+}
+function pause() { if (game.mode !== "play") return; game.paused = true; for (const P of players) if (P.held) endHold(P); $("pause").classList.remove("hidden"); }
+function resume() { game.paused = false; $("pause").classList.add("hidden"); }
+function toMenu() {
+  game.mode = "menu"; game.paused = false; game.duo = false; game.timers = []; hideOverlays(); $("menu").classList.remove("hidden"); setHud(); renderLevels(); layoutViews();
+}
+$("pauseBtn").addEventListener("click", pause);
+$("resumeBtn").addEventListener("click", resume);
+$("restartBtn").addEventListener("click", () => { resume(); game.duo ? startDuo() : startLevel(game.levelIdx); });
+$("quitBtn").addEventListener("click", toMenu);
+$("nextBtn").addEventListener("click", () => startLevel(Math.min(game.levelIdx + 1, LEVEL_DATA.length - 1)));
+$("againBtn").addEventListener("click", () => (game.duo ? startDuo() : startLevel(game.levelIdx)));
+$("menuBtn").addEventListener("click", toMenu);
+/*VIS*/document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+
+// ---- 主選單 ----
+let selLevel = 0;
+for (let i = 0; i < LEVEL_DATA.length; i++) if (isUnlocked(i)) selLevel = i;
+function renderLevels() {
+  const list = $("levelList"); list.innerHTML = "";
+  LEVEL_DATA.forEach((L, i) => {
+    const b = document.createElement("button"), ok = progress.cleared[i] != null;
+    b.className = "lv" + (i === selLevel ? " sel" : ""); b.disabled = !isUnlocked(i);
+    b.innerHTML = `<div class="no">${String(i + 1).padStart(2, "0")} ${isUnlocked(i) ? "" : "🔒"}</div><div class="nm"></div><div class="meta">${L.pieces.length} 塊・${L.target.length} 格 ${ok ? `<span class="ok">✓ ${progress.cleared[i]} 秒</span>` : ""}</div>`;
+    b.querySelector(".nm").textContent = L.name;
+    b.addEventListener("click", () => { selLevel = i; renderLevels(); });
+    list.appendChild(b);
+  });
+}
+const modeSel = $("modeSel"), roundSel = $("roundSel");
+modeSel.addEventListener("change", () => document.body.classList.toggle("duoSel", modeSel.value === "duo"));
+function begin() { game.rounds = +roundSel.value; modeSel.value === "duo" ? startDuo() : startLevel(selLevel); }
+renderLevels();
+
+// ---- 鏡頭與模型 ----
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS 或 localhost 存取鏡頭。可以先用滑鼠或觸控玩。" };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream;
+    await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+    await video.play();
+    stream.getVideoTracks()[0].addEventListener("ended", () => { game.input = null; video.classList.remove("on"); toMenu(); showError("鏡頭已中斷", "攝影機連線已結束，請重新開啟。"); });
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點網址列左側的鎖頭圖示，把「攝影機」改成「允許」後重新嘗試；或改用滑鼠玩。"],
+      SecurityError: ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭。"],
+      NotFoundError: ["找不到鏡頭", "沒有偵測到攝影機，可以改用滑鼠或觸控玩。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
+      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg };
+  }
+}
+async function loadModel() {
+  if (landmarker) return;
+  try { mp = await import(MP_URL); } catch { throw { title: "無法載入 MediaPipe", msg: "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。" }; }
+  let fileset;
+  try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); } catch { throw { title: "WASM 載入失敗", msg: "請改用最新版 Chrome 或 Edge。" }; }
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 4,
+    minHandDetectionConfidence: 0.55, minHandPresenceConfidence: 0.55, minTrackingConfidence: 0.5 });
+  try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch {
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+    catch { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 下載模型，請檢查網路。" }; }
+  }
+}
+camBtn.addEventListener("click", async () => {
+  audio(); errBox.classList.remove("show");
+  camBtn.disabled = true; camBtn.textContent = "開啟鏡頭中…";
+  try {
+    if (!video.srcObject) await startCamera();
+    camBtn.textContent = "載入手部模型…（第一次約 10–30 秒）";
+    await loadModel();
+    game.input = "hand"; video.classList.add("on");
+    begin();
+  } catch (err) { console.error(err); showError(err.title || "發生錯誤", err.msg || String(err)); }
+  camBtn.disabled = false; camBtn.textContent = "✋ 開啟鏡頭開始";
+});
+mouseBtn.addEventListener("click", () => { audio(); errBox.classList.remove("show"); game.input = "mouse"; video.classList.remove("on"); begin(); });
+
+// ===== 主迴圈 =====
+let lastNow = performance.now(), tbT = 0;
+function frame(now) {
+  const dt = clamp((now - lastNow) / 1000, 0, 0.05); lastNow = now;
+  game.clock += dt;
+  if (game.input === "hand" && landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { processHands(landmarker.detectForVideo(video, now), now); } catch (e) { console.error(e); }
+  }
+  if (!game.paused) {
+    if (game.countdown > 0) game.countdown -= dt;
+    const due = game.timers.filter((t) => t.at <= game.clock);
+    game.timers = game.timers.filter((t) => t.at > game.clock);
+    due.forEach((t) => t.fn());
+  }
+  updateStatus();
+  if (renderer) {
+    renderer.setScissor(0, 0, W, H); renderer.setViewport(0, 0, W, H); renderer.clear();
+    if (game.mode !== "menu") {
+      for (const P of activePlayers()) {
+        updatePlayer(P, game.paused ? 0 : dt);
+        const r = P.rect;
+        renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h); renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h);
+        renderer.render(P.scene, P.camera);
+      }
+    }
+  }
+  drawUI();
+  if ((tbT += dt) > 0.1) { tbT = 0; updateTopbar(); }
+}
+function loop(now) { requestAnimationFrame(loop); frame(now); }
+resize();
+/*RAF*/requestAnimationFrame(loop);
+</script>
+</body>
+</html>

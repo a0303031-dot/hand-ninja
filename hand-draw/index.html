@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>空中畫圖</title>
+<style>
+  :root {
+    --bg: #05070d;
+    --panel: rgba(10, 14, 22, 0.8);
+    --line: rgba(0, 229, 255, 0.25);
+    --cyan: #00e5ff;
+    --magenta: #ff3df2;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
+    --text: #d8e6ff;
+    --muted: #7b8bab;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+
+  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+    opacity: 0; transition: opacity .6s; filter: saturate(.4) brightness(.42) contrast(1.05); z-index: 0; }
+  #video.on { opacity: 1; }
+  #cv { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+
+  .hud { position: fixed; z-index: 10; display: none; }
+  body.playing .hud { display: flex; }
+  .box { background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 12px; }
+  .label { font-size: 11px; letter-spacing: .16em; color: var(--muted); }
+
+  #status { top: 14px; left: 14px; padding: 9px 13px; min-width: 190px; max-width: 280px; flex-direction: column; gap: 3px; }
+  #status .text { font-size: 15px; font-weight: 600; }
+  #status .sub { font-size: 12px; color: var(--muted); line-height: 1.55; }
+
+  #info { top: 14px; right: 14px; padding: 9px 14px; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 170px; }
+  #info .t1 { font-size: 13px; color: var(--muted); letter-spacing: .08em; }
+  #info .t2 { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #info .t3 { font-size: 13px; color: var(--text); }
+  #menuBtn { margin-top: 4px; font-size: 13px; padding: 6px 14px; }
+
+  #toolbar { top: 12px; left: 50%; transform: translateX(-50%); padding: 7px 10px; gap: 6px; align-items: center; flex-wrap: nowrap; }
+  body:not(.mode-free):not(.mode-guess) #toolbar { display: none; }
+  body.mode-guess .freeOnly { display: none !important; }
+  .sw { width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0;
+    background: var(--c); box-shadow: 0 0 10px var(--c); transition: transform .15s; }
+  .sw.sel { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 18px var(--c), 0 0 0 3px rgba(255,255,255,.25); }
+  .tb { font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: rgba(255,255,255,.05);
+    border: 1px solid rgba(255,255,255,.18); border-radius: 10px; padding: 8px 11px; cursor: pointer; white-space: nowrap; }
+  .tb:hover { background: rgba(255,255,255,.12); }
+  .tb.sel { color: var(--cyan); border-color: var(--cyan); box-shadow: 0 0 12px rgba(0,229,255,.35); }
+  .sep { width: 1px; height: 30px; background: rgba(255,255,255,.15); margin: 0 3px; }
+
+  .bottom { bottom: 16px; gap: 12px; padding: 8px 10px; transform: translateX(-50%); }
+  #traceBtns0 { left: 50%; } body.duo #traceBtns0 { left: 25%; } #traceBtns1 { left: 75%; }
+  body:not(.mode-trace) .traceB, body.mode-trace:not(.duo) #traceBtns1 { display: none !important; }
+  #guessBtns { left: 50%; } body:not(.mode-guess) #guessBtns { display: none !important; }
+  .big-b { font: inherit; font-size: 17px; font-weight: 700; padding: 12px 22px; border-radius: 999px; cursor: pointer;
+    color: var(--c, var(--lime)); background: rgba(255,255,255,.04); border: 1px solid var(--c, var(--lime));
+    box-shadow: 0 0 14px color-mix(in srgb, var(--c, var(--lime)) 40%, transparent); }
+  .big-b:hover { background: rgba(255,255,255,.1); }
+  .big-b.dim { --c: #8a97b6; box-shadow: none; }
+
+  .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(3,6,10,.66); transition: opacity .3s; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .overlay.low { background: transparent; align-items: end; padding-bottom: 90px; pointer-events: none; }
+  .overlay.low .card { pointer-events: auto; }
+  .card { text-align: center; padding: 26px 30px; max-width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 24px); overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .card h1 { font-size: 34px; letter-spacing: .14em; margin-bottom: 6px;
+    background: linear-gradient(90deg, var(--cyan), var(--lime), var(--magenta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card h2 { font-size: 26px; margin-bottom: 8px; letter-spacing: .06em; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.75; }
+  .home { display: inline-block; margin-bottom: 8px; font-size: 13px; color: #8a97b6; text-decoration: none; }
+  .home:hover { color: var(--text); }
+  #menu .homeWrap { text-align: left; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0 14px; }
+  .mode { font: inherit; color: var(--text); cursor: pointer; text-align: center; padding: 14px 10px; border-radius: 12px;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.14); display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .mode i { font-style: normal; font-size: 32px; }
+  .mode b { font-size: 17px; }
+  .mode small { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .mode.sel { border-color: var(--cyan); background: rgba(0,229,255,.08); box-shadow: 0 0 18px rgba(0,229,255,.3); }
+  .opts { display: flex; flex-wrap: wrap; gap: 10px 18px; justify-content: center; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 14px; min-height: 36px; }
+  .opts > span { display: inline-flex; align-items: center; gap: 6px; }
+  .opts select { font: inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  .opts option { background: #0b1220; }
+  .seg { font: inherit; font-size: 13px; color: var(--muted); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.16);
+    padding: 6px 14px; cursor: pointer; border-radius: 8px; }
+  .seg.sel { color: var(--cyan); border-color: var(--cyan); background: rgba(0,229,255,.08); }
+  .optT, .optG, .optP { display: none !important; }
+  #menu[data-mode="trace"] .optT, #menu[data-mode="guess"] .optG,
+  #menu[data-mode="trace"] .optP, #menu[data-mode="guess"] .optP { display: inline-flex !important; }
+  .how { text-align: left; margin: 6px auto 16px; font-size: 13.5px; line-height: 1.85; color: var(--text); max-width: 560px; }
+  .how span { display: inline-block; min-width: 1.8em; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  button.main { font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .06em; color: var(--cyan);
+    background: rgba(0,229,255,.06); border: 1px solid var(--cyan); border-radius: 999px; padding: 12px 26px; cursor: pointer;
+    box-shadow: 0 0 16px rgba(0,229,255,.28); transition: all .2s; }
+  button.main:hover:not(:disabled) { background: rgba(0,229,255,.15); box-shadow: 0 0 28px rgba(0,229,255,.5); }
+  button.main.alt { color: var(--muted); border-color: rgba(123,139,171,.6); box-shadow: none; }
+  button.main.alt:hover { color: var(--text); background: rgba(123,139,171,.12); }
+  button.main:disabled { opacity: .5; cursor: wait; }
+  #error { display: none; margin-top: 16px; text-align: left; font-size: 13px; line-height: 1.7;
+    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.08); color: #ffc2cd; border-radius: 8px; padding: 10px 12px; }
+  #error.show { display: block; }
+  #error strong { color: var(--red); display: block; }
+  .word { font-size: 64px; font-weight: 900; letter-spacing: .12em; margin: 8px 0 2px; color: var(--amber); text-shadow: 0 0 24px rgba(255,181,71,.5); }
+  .p1c { color: var(--cyan); } .p2c { color: var(--magenta); }
+  .scores { display: flex; gap: 18px; justify-content: center; margin: 12px 0 4px; flex-wrap: wrap; }
+  .scores div { min-width: 150px; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+  .scores b { display: block; font-size: 40px; font-variant-numeric: tabular-nums; }
+  .scores small { color: var(--muted); font-size: 12px; line-height: 1.6; display: block; }
+  table.hist { margin: 10px auto 0; border-collapse: collapse; font-size: 13px; }
+  table.hist td, table.hist th { padding: 3px 12px; border-bottom: 1px solid rgba(255,255,255,.08); font-variant-numeric: tabular-nums; }
+  table.hist th { color: var(--muted); font-weight: 600; }
+
+  @media (max-width: 760px) {
+    .modes { grid-template-columns: 1fr; }
+    .sw { width: 30px; height: 30px; }
+    .tb { padding: 6px 8px; font-size: 12px; }
+    #toolbar { top: auto; bottom: 10px; max-width: calc(100vw - 20px); overflow-x: auto; }
+    #status { display: none !important; }
+    .word { font-size: 44px; }
+  }
+</style>
+</head>
+<body>
+  <video id="video" playsinline muted></video>
+  <canvas id="cv"></canvas>
+  <canvas id="fx"></canvas>
+
+  <div id="status" class="hud box">
+    <div class="label">HAND</div>
+    <div class="text" id="stText">等待手勢</div>
+    <div class="sub" id="stSub">伸出食指就能畫</div>
+  </div>
+
+  <div id="toolbar" class="hud box">
+    <div id="swatches" style="display:flex;gap:7px;align-items:center"></div>
+    <div class="sep"></div>
+    <button class="tb" data-size="0" data-dwell="0.6">細</button>
+    <button class="tb sel" data-size="1" data-dwell="0.6">中</button>
+    <button class="tb" data-size="2" data-dwell="0.6">粗</button>
+    <div class="sep"></div>
+    <button class="tb freeOnly" id="eraserBtn" data-dwell="0.8">🧽 橡皮擦</button>
+    <button class="tb" id="undoBtn" data-dwell="0.9">↶ 復原</button>
+    <button class="tb" id="clearBtn" data-dwell="1.5">🗑 清除</button>
+    <button class="tb freeOnly" id="saveBtn" data-dwell="1.2">💾 存 PNG</button>
+  </div>
+
+  <div id="info" class="hud box">
+    <div class="t1" id="info1">自由畫</div>
+    <div class="t2" id="info2"></div>
+    <div class="t3" id="info3"></div>
+    <button class="tb" id="menuBtn" data-dwell="1.5">☰ 回選單</button>
+  </div>
+
+  <div id="traceBtns0" class="hud bottom traceB">
+    <button class="big-b dim" data-act="clear" data-p="0" data-dwell="1.2">🗑 清除重畫</button>
+    <button class="big-b" data-act="done" data-p="0" data-dwell="1.0" style="--c: var(--cyan)">✔ 完成</button>
+  </div>
+  <div id="traceBtns1" class="hud bottom traceB">
+    <button class="big-b dim" data-act="clear" data-p="1" data-dwell="1.2">🗑 清除重畫</button>
+    <button class="big-b" data-act="done" data-p="1" data-dwell="1.0" style="--c: var(--magenta)">✔ 完成</button>
+  </div>
+  <div id="guessBtns" class="hud bottom">
+    <button class="big-b" id="okBtn" data-dwell="0.8">✅ 答對（空白鍵／👍）</button>
+    <button class="big-b dim" id="skipBtn" data-dwell="1.2">⏭ 跳過（S）</button>
+  </div>
+
+  <div id="menu" class="overlay" data-mode="free">
+    <div class="card">
+      <div class="homeWrap"><a class="home" href="../">← 遊戲首頁</a></div>
+      <h1>空中畫圖</h1>
+      <p>伸出食指在空中畫，鏡頭會追蹤指尖，把軌跡畫到畫面上。</p>
+      <div class="modes">
+        <button class="mode sel" data-mode="free" data-dwell="0.8"><i>🎨</i><b>自由畫</b><small>選顏色、筆粗、橡皮擦<br>畫完存成 PNG</small></button>
+        <button class="mode" data-mode="trace" data-dwell="0.8"><i>✏️</i><b>臨摹挑戰</b><small>沿著虛線描圖形、注音、國字<br>0～100 分，限時多關</small></button>
+        <button class="mode" data-mode="guess" data-dwell="0.8"><i>🤔</i><b>你畫我猜</b><small>一人在空中畫<br>其他人用嘴巴猜</small></button>
+      </div>
+      <div class="opts">
+        <span class="optP">人數
+          <button class="seg sel" data-players="1" data-dwell="0.8">單人</button>
+          <button class="seg" data-players="2" data-dwell="0.8">雙人 PK</button>
+        </span>
+        <span class="optT">單人關卡數 <select id="lvSel"><option value="6" selected>6 關</option><option value="10">10 關</option><option value="99">全部（22 關）</option></select></span>
+        <span class="optT">雙人回合 <select id="rdSel"><option value="3" selected>3 回合</option><option value="5">5 回合</option></select></span>
+        <span class="optG">每輪 <select id="secSel"><option value="60">60 秒</option><option value="90" selected>90 秒</option><option value="120">120 秒</option></select></span>
+        <span class="optG">每隊輪數 <select id="turnSel"><option value="1">1 輪</option><option value="2" selected>2 輪</option><option value="3">3 輪</option></select></span>
+      </div>
+      <div class="how">
+        <div><span>☝️</span><b>只伸出食指</b>＝下筆畫線；<b>張開手掌</b>或<b>握拳</b>＝提筆</div>
+        <div><span>🤏</span><b>捏合</b>（拇指碰食指尖）＝換下一個顏色；也可以用指尖停在上方色盤上選色</div>
+        <div><span>✋</span><b>張開手掌揮過去</b>＝擦掉碰到的線；指尖停在「清除」上 1.5 秒＝全部清掉</div>
+        <div><span>⏱</span>指尖停在任何按鈕上一下就會按下（有進度圈）</div>
+        <div><span>👍</span>你畫我猜：比讚＝答對得分；臨摹挑戰：比讚＝這關完成</div>
+        <div><span>👥</span>雙人：兩人分站畫面<b>左（P1 青色）右（P2 洋紅）</b>，手越過中線一段距離才會換邊</div>
+      </div>
+      <div class="btns">
+        <button class="main" id="camBtn">開啟鏡頭開始</button>
+        <button class="main alt" id="mouseBtn" data-dwell="1.0">用滑鼠／觸控玩</button>
+      </div>
+      <p style="margin-top:10px;font-size:12px">滑鼠：左鍵拖曳畫線、右鍵拖曳擦除。觸控雙人臨摹時，左半邊是 P1、右半邊是 P2，可以同時畫。Esc 回選單。</p>
+      <div id="error"></div>
+      <p style="margin-top:8px;font-size:12px">影像只在本機瀏覽器處理，不會上傳。</p>
+    </div>
+  </div>
+
+  <div id="panel" class="overlay hidden"><div class="card" id="panelCard"></div></div>
+
+<script type="module">
+// ===== CDN 版本 =====
+const MP_VER    = "1.2.3";
+const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+// ===== LOGIC BEGIN =====（純邏輯，不碰 DOM；Node 測試會把這段抽出來跑）
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+
+const PEN_DOWN_T = 0.07;   // 「只伸食指」要連續成立這麼久才下筆（秒）
+const PEN_UP_T   = 0.14;   // 姿勢消失這麼久才提筆；這段期間的點先暫存，確定提筆就丟掉（避免收尾亂線）
+const PINCH_ON   = 0.32;   // 拇指尖到食指尖 ÷ 手掌長，低於此值算捏合
+const PINCH_OFF  = 0.48;   // 高於此值才算放開（遲滯）
+const PINCH_HOLD = 0.06;
+const THUMB_HOLD = 0.5;    // 比讚要維持多久才觸發
+const OPEN_HOLD  = 0.15;   // 張開手掌多久才開始擦
+const SIDE_HY    = 80;     // 左右換邊的遲滯距離（× S）
+const TRACE_TOL  = 0.06;   // 臨摹容許偏差（以圖框邊長為 1）
+
+// One Euro 濾波：慢速時強力去抖，快速時跟手
+class OneEuro {
+  constructor(minCut = 1.2, beta = 0.006, dCut = 1.0) { this.minCut = minCut; this.beta = beta; this.dCut = dCut; this.x = null; this.dx = 0; }
+  static alpha(cut, dt) { const r = 2 * Math.PI * cut * dt; return r / (r + 1); }
+  reset() { this.x = null; this.dx = 0; }
+  filter(v, dt) {
+    if (this.x === null || !(dt > 0)) { this.x = v; this.dx = 0; return v; }
+    const dx = (v - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCut, dt) * (dx - this.dx);
+    const cut = this.minCut + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cut, dt) * (v - this.x);
+    return this.x;
+  }
+}
+class OneEuro2D {
+  constructor(minCut, beta, dCut) { this.fx = new OneEuro(minCut, beta, dCut); this.fy = new OneEuro(minCut, beta, dCut); }
+  reset() { this.fx.reset(); this.fy.reset(); }
+  filter(p, dt) { return { x: this.fx.filter(p.x, dt), y: this.fy.filter(p.y, dt) }; }
+}
+
+// 由 21 個關節點判斷手勢：draw（只伸食指）/ open / fist / pinch / thumb（比讚）/ other
+function handPose(lm) {
+  const palm = d3(lm[0], lm[9]) || 1e-6;
+  const ext = (tip, pip) => d3(lm[tip], lm[0]) > d3(lm[pip], lm[0]) * 1.1;
+  const idx = ext(8, 6), mid = ext(12, 10), ring = ext(16, 14), pinky = ext(20, 18);
+  const pinchR = d3(lm[4], lm[8]) / palm;
+  const thumbOut = d3(lm[4], lm[9]) / palm > 0.75 && d3(lm[4], lm[0]) > d3(lm[3], lm[0]);
+  const thumbUp = thumbOut && lm[4].y < lm[3].y && lm[3].y < lm[2].y && (lm[5].y - lm[4].y) / palm > 0.35;
+  let pose;
+  if (idx && mid && ring && pinky) pose = "open";
+  else if (pinchR < PINCH_ON && !ring && !pinky) pose = "pinch";
+  else if (idx && !mid && !ring && !pinky) pose = "draw";
+  else if (!idx && !mid && !ring && !pinky) pose = thumbUp ? "thumb" : "fist";
+  else pose = "other";
+  return { pose, pinchR, idx, mid, ring, pinky };
+}
+
+// 手勢事件去抖（捏合有遲滯、比讚要停住、張手要持續）
+function makeGesture() { return { pinch: false, pinchT: 0, thumbT: 0, thumbFired: false, openT: 0 }; }
+function gestureStep(gs, P, dt) {
+  const ev = { pinch: false, thumb: false };
+  if (!P) {
+    gs.pinchT = 0; gs.thumbT = 0; gs.openT = Math.max(0, gs.openT - dt * 2);
+    return { isDraw: false, erase: false, ...ev };
+  }
+  if (gs.pinch) { if (P.pinchR > PINCH_OFF) gs.pinch = false; }
+  else if (P.pose === "pinch") {
+    gs.pinchT += dt;
+    if (gs.pinchT >= PINCH_HOLD - 1e-6) { gs.pinch = true; gs.pinchT = 0; ev.pinch = true; }
+  } else gs.pinchT = 0;
+  if (P.pose === "thumb") {
+    gs.thumbT += dt;
+    if (!gs.thumbFired && gs.thumbT >= THUMB_HOLD - 1e-6) { gs.thumbFired = true; ev.thumb = true; }
+  } else { gs.thumbT = 0; gs.thumbFired = false; }
+  gs.openT = P.pose === "open" ? gs.openT + dt : Math.max(0, gs.openT - dt * 2);
+  return { isDraw: P.pose === "draw" && !gs.pinch, erase: gs.openT >= OPEN_HOLD - 1e-6, ...ev };
+}
+
+// 下筆／提筆狀態機：回傳 start / move / end 事件
+function makePen() { return { down: false, onT: 0, offT: 0, pending: [] }; }
+function penStep(pen, isDraw, dt, pt) {
+  const ev = [];
+  if (!pen.down) {
+    if (isDraw && pt) {
+      pen.onT += dt;
+      if (pen.onT >= PEN_DOWN_T - 1e-6) { pen.down = true; pen.offT = 0; pen.pending = []; ev.push({ type: "start", pt }); }
+    } else pen.onT = 0;
+  } else if (isDraw && pt) {
+    pen.offT = 0;
+    for (const q of pen.pending) ev.push({ type: "move", pt: q });   // 短暫誤判：把暫存的點補回去，線不會斷
+    pen.pending = [];
+    ev.push({ type: "move", pt });
+  } else {
+    pen.offT += dt;
+    if (pt) pen.pending.push(pt);
+    if (pen.offT >= PEN_UP_T - 1e-6) { pen.down = false; pen.onT = 0; pen.pending = []; ev.push({ type: "end" }); }
+  }
+  return ev;
+}
+function penForceUp(pen) {
+  const was = pen.down;
+  pen.down = false; pen.onT = 0; pen.offT = 0; pen.pending = [];
+  return was ? [{ type: "end" }] : [];
+}
+
+// 左右分邊：越過中線超過 hy 才換邊
+function sideFor(prev, x, W, hy) {
+  if (prev == null) return x < W / 2 ? 0 : 1;
+  if (prev === 0 && x > W / 2 + hy) return 1;
+  if (prev === 1 && x < W / 2 - hy) return 0;
+  return prev;
+}
+
+// 依位置把這一幀的手配對到既有軌跡（最多兩隻手，窮舉最小總距離）
+function matchTracks(tracks, hs, dt, W, S, mk) {
+  const prev = tracks.filter((t) => t.missT < 0.4);
+  const maxJump = 300 * S;
+  let best = { cost: Infinity, pairs: [] };
+  const rec = (hi, used, cost, pairs) => {
+    if (cost >= best.cost) return;
+    if (hi === hs.length) { best = { cost, pairs: [...pairs] }; return; }
+    for (const t of prev) {
+      if (used.has(t)) continue;
+      const d = Math.hypot(t.palm.x - hs[hi].palmC.x, t.palm.y - hs[hi].palmC.y);
+      if (d >= maxJump) continue;
+      used.add(t); pairs.push([hi, t]);
+      rec(hi + 1, used, cost + d, pairs);
+      pairs.pop(); used.delete(t);
+    }
+    rec(hi + 1, used, cost + maxJump, pairs);
+  };
+  rec(0, new Set(), 0, []);
+  for (const h of hs) h.track = null;
+  for (const [hi, t] of best.pairs) hs[hi].track = t;
+  const next = [];
+  for (const h of hs) {
+    if (!h.track) { h.track = mk(h); h.track.side = sideFor(null, h.palmC.x, W, SIDE_HY * S); }
+    const t = h.track;
+    t.side = sideFor(t.side, h.palmC.x, W, SIDE_HY * S);
+    t.palm = h.palmC; t.missT = 0; t.seen = true;
+    next.push(t);
+  }
+  for (const t of tracks) if (!next.includes(t) && t.missT + dt < 0.4) { t.missT += dt; t.seen = false; next.push(t); }
+  return next;
+}
+
+// ---- 臨摹圖形（座標以圖框邊長為 1，y 向下）----
+const PI = Math.PI;
+const arc = (cx, cy, rx, ry, a0, a1, n = 32) =>
+  Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
+const star = () => Array.from({ length: 11 }, (_, i) => { const a = -PI / 2 + i * PI / 5, r = i % 2 ? 0.17 : 0.42; return [0.5 + Math.cos(a) * r, 0.54 + Math.sin(a) * r]; });
+const heart = () => Array.from({ length: 61 }, (_, i) => {
+  const t = i / 60 * 2 * PI, x = 16 * Math.sin(t) ** 3, y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+  return [0.5 + x / 16 * 0.4, 0.45 + y / 17 * 0.4];
+});
+const spiral = () => Array.from({ length: 121 }, (_, i) => { const t = i / 120, a = t * 5 * PI; const r = 0.03 + 0.37 * t; return [0.5 + Math.cos(a) * r, 0.5 + Math.sin(a) * r]; });
+const SHAPES = [
+  { name: "圓形", tier: 0, strokes: [arc(0.5, 0.5, 0.4, 0.4, -PI / 2, 1.5 * PI, 48)] },
+  { name: "三角形", tier: 0, strokes: [[[0.5, 0.1], [0.9, 0.85], [0.1, 0.85], [0.5, 0.1]]] },
+  { name: "正方形", tier: 0, strokes: [[[0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85], [0.15, 0.15]]] },
+  { name: "愛心", tier: 0, strokes: [heart()] },
+  { name: "星星", tier: 1, strokes: [star()] },
+  { name: "房子", tier: 1, strokes: [[[0.2, 0.47], [0.2, 0.88], [0.8, 0.88], [0.8, 0.47]], [[0.12, 0.52], [0.5, 0.12], [0.88, 0.52]], [[0.42, 0.88], [0.42, 0.66], [0.58, 0.66], [0.58, 0.88]]] },
+  { name: "笑臉", tier: 1, strokes: [arc(0.5, 0.5, 0.4, 0.4, -PI / 2, 1.5 * PI, 48), [[0.37, 0.36], [0.37, 0.45]], [[0.63, 0.36], [0.63, 0.45]], arc(0.5, 0.55, 0.2, 0.15, 0.15 * PI, 0.85 * PI, 16)] },
+  { name: "數字 2", tier: 1, strokes: [[...arc(0.5, 0.32, 0.26, 0.21, PI, 2.2 * PI, 20), [0.22, 0.88], [0.8, 0.88]]] },
+  { name: "數字 5", tier: 1, strokes: [[[0.76, 0.12], [0.32, 0.12], [0.28, 0.46]], arc(0.5, 0.64, 0.26, 0.23, -0.82 * PI, 0.8 * PI, 28)] },
+  { name: "數字 8", tier: 1, strokes: [arc(0.5, 0.29, 0.19, 0.18, PI / 2, 2.5 * PI, 32), arc(0.5, 0.68, 0.24, 0.21, -PI / 2, 1.5 * PI, 36)] },
+  { name: "閃電", tier: 1, strokes: [[[0.6, 0.08], [0.3, 0.52], [0.52, 0.52], [0.38, 0.92], [0.74, 0.4], [0.52, 0.4], [0.6, 0.08]]] },
+  { name: "注音 ㄅ", tier: 2, strokes: [[[0.44, 0.1], [0.22, 0.48]], [[0.3, 0.32], [0.78, 0.32], [0.74, 0.86], [0.6, 0.8]]] },
+  { name: "注音 ㄇ", tier: 2, strokes: [[[0.22, 0.18], [0.22, 0.88]], [[0.22, 0.18], [0.8, 0.18], [0.8, 0.88], [0.7, 0.82]]] },
+  { name: "注音 ㄈ", tier: 2, strokes: [[[0.22, 0.2], [0.82, 0.2]], [[0.22, 0.2], [0.22, 0.82], [0.82, 0.82]]] },
+  { name: "國字 人", tier: 2, strokes: [[[0.52, 0.1], [0.46, 0.5], [0.14, 0.88]], [[0.47, 0.42], [0.86, 0.88]]] },
+  { name: "國字 口", tier: 2, strokes: [[[0.2, 0.2], [0.2, 0.82]], [[0.2, 0.2], [0.8, 0.2], [0.8, 0.82]], [[0.2, 0.82], [0.8, 0.82]]] },
+  { name: "國字 山", tier: 2, strokes: [[[0.5, 0.12], [0.5, 0.85]], [[0.16, 0.38], [0.16, 0.85], [0.84, 0.85]], [[0.84, 0.38], [0.84, 0.85]]] },
+  { name: "國字 大", tier: 2, strokes: [[[0.14, 0.38], [0.86, 0.38]], [[0.5, 0.1], [0.48, 0.48], [0.14, 0.9]], [[0.52, 0.5], [0.86, 0.9]]] },
+  { name: "國字 木", tier: 2, strokes: [[[0.12, 0.35], [0.88, 0.35]], [[0.5, 0.08], [0.5, 0.92]], [[0.48, 0.38], [0.14, 0.78]], [[0.52, 0.38], [0.86, 0.78]]] },
+  { name: "國字 日", tier: 2, strokes: [[[0.25, 0.12], [0.25, 0.88]], [[0.25, 0.12], [0.75, 0.12], [0.75, 0.88]], [[0.25, 0.5], [0.75, 0.5]], [[0.25, 0.88], [0.75, 0.88]]] },
+  { name: "螺旋", tier: 2, strokes: [spiral()] },
+  { name: "小魚", tier: 2, strokes: [arc(0.42, 0.5, 0.3, 0.2, 0, 2 * PI, 40), [[0.72, 0.5], [0.9, 0.32], [0.9, 0.68], [0.72, 0.5]], [[0.26, 0.45], [0.26, 0.48]]] },
+];
+function polyLen(s) { let L = 0; for (let i = 1; i < s.length; i++) L += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); return L; }
+const shapeLength = (strokes) => strokes.reduce((a, s) => a + polyLen(s), 0);
+const traceLimit = (shape) => clamp(Math.round(8 + shapeLength(shape.strokes) * 2.6), 12, 30);
+// 沿折線等距取樣
+function resample(s, step) {
+  if (!s.length) return [];
+  const out = [s[0]];
+  let carry = 0;
+  for (let i = 1; i < s.length; i++) {
+    const [ax, ay] = s[i - 1], [bx, by] = s[i];
+    const L = Math.hypot(bx - ax, by - ay);
+    let d = step - carry;
+    while (d <= L) { const t = d / L; out.push([ax + (bx - ax) * t, ay + (by - ay) * t]); d += step; }
+    carry = L - (d - step);
+  }
+  const last = s[s.length - 1], o = out[out.length - 1];
+  if (Math.hypot(last[0] - o[0], last[1] - o[1]) > step * 0.3) out.push(last);
+  return out;
+}
+// 臨摹評分：覆蓋率（目標線被畫到多少）× 精準度（畫的點離目標多近）
+function scoreTrace(target, user, tol = TRACE_TOL) {
+  const step = tol / 3;
+  const T = target.flatMap((s) => resample(s, step));
+  const U = user.filter((s) => s.length).flatMap((s) => (s.length === 1 ? [s[0]] : resample(s, step)));
+  if (!U.length || !T.length) return { score: 0, coverage: 0, precision: 0, dev: 0 };
+  const nearest = (p, arr) => { let m = Infinity; for (const q of arr) { const dx = p[0] - q[0], dy = p[1] - q[1], d = dx * dx + dy * dy; if (d < m) m = d; } return Math.sqrt(m); };
+  let cov = 0;
+  for (const p of T) cov += clamp(1 - (nearest(p, U) - tol) / tol, 0, 1);
+  let prec = 0, dev = 0;
+  for (const p of U) { const d = nearest(p, T); dev += d; prec += clamp(1 - (d - tol) / (2 * tol), 0, 1); }
+  const coverage = cov / T.length, precision = prec / U.length;
+  // 墨水量懲罰：畫的總長超過目標 2.5 倍（亂塗滿版）就按比例扣分
+  const ratio = user.reduce((a, s) => a + polyLen(s), 0) / (shapeLength(target) || 1);
+  const excess = Math.min(1, 2.5 / Math.max(ratio, 1e-6));
+  return { score: Math.round(100 * Math.pow(coverage, 0.9) * precision * excess), coverage, precision, dev: dev / U.length, ratio };
+}
+// ===== LOGIC END =====
+
+// ===== 你畫我猜題庫（物品、動物、動作、食物）=====
+const WORDS = [
+  ...["雨傘","眼鏡","手機","剪刀","牙刷","鑰匙","電視","椅子","時鐘","燈泡","書包","吉他","鉛筆","杯子","帽子","襪子","電風扇","冰箱",
+      "腳踏車","汽車","飛機","火車","船","氣球","蠟燭","房子","樹","花","太陽","月亮","星星","雲","彩虹","筷子","湯匙","枕頭","電腦",
+      "相機","手錶","戒指","鞋子","鋼琴","足球","籃球","風箏","雪人","火箭","皇冠","禮物","梯子","信封","沙漏","鈴鐺","馬桶","麥克風"].map((w) => ({ w, c: "物品" })),
+  ...["蛋糕","冰淇淋","西瓜","香蕉","蘋果","披薩","漢堡","珍珠奶茶","便當","粽子"].map((w) => ({ w, c: "食物" })),
+  ...["貓","狗","魚","兔子","大象","長頸鹿","蛇","烏龜","獅子","企鵝","猴子","熊貓","蝴蝶","蜘蛛","章魚","螃蟹","鯊魚","小雞","豬","牛",
+      "馬","老鼠","恐龍","青蛙","刺蝟","蝸牛","貓頭鷹","鱷魚"].map((w) => ({ w, c: "動物" })),
+  ...["跑步","游泳","睡覺","吃飯","跳舞","唱歌","釣魚","打電話","刷牙","騎腳踏車","爬山","放風箏","拍照","洗澡","踢足球","打籃球",
+      "煮飯","看書","開車","哭","跳繩","溜冰","拔河","揮手","打噴嚏"].map((w) => ({ w, c: "動作" })),
+];
+
+// ===== DOM =====
+const $ = (id) => document.getElementById(id);
+const video = $("video"), cv = $("cv"), g = cv.getContext("2d"), fxc = $("fx"), fg = fxc.getContext("2d");
+const ink = document.createElement("canvas"), ig = ink.getContext("2d");
+const menu = $("menu"), panel = $("panel"), panelCard = $("panelCard"), errBox = $("error");
+const camBtn = $("camBtn"), mouseBtn = $("mouseBtn");
+
+let W = innerWidth, H = innerHeight, DPR = 1, S = 1;
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+  S = Math.max(0.6, Math.min(W, H) / 800);
+  for (const c of [cv, fxc, ink]) { c.width = W * DPR; c.height = H * DPR; }
+  inkDirty = true;
+}
+addEventListener("resize", resize);
+
+// ===== 狀態 =====
+const PALETTE = ["#00e5ff", "#ff3df2", "#7cff6b", "#ffb547", "#ff4d6d", "#b47cff", "#ffe14d", "#ffffff"];
+const SIZES = [4, 8, 16];
+const PCOL = ["#00e5ff", "#ff3df2"];
+const app = { mode: "menu", input: null, duo: false, phase: "", t: 0, color: 0, size: 1, eraser: false, now: 0 };
+const menuSel = { mode: "free", players: 1 };
+let strokes = [], inkDirty = true, nid = 1;
+let flashes = [];
+const tr = { levels: [], li: 0, limit: 0, done: [false, false], res: [null, null], hist: [], wins: [0, 0], total: [0, 0] };
+const gs = { teams: 1, sec: 90, turnsPer: 2, turn: 0, team: 0, t: 0, word: null, deck: [], score: [0, 0], turnScore: 0, log: [] };
+let best = 0;
+try { best = Number(localStorage.getItem("handdraw-trace-best")) || 0; } catch {}
+
+// ===== 音效 =====
+let actx = null;
+function audio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { actx = null; } }
+  if (actx?.state === "suspended") actx.resume();
+  return actx;
+}
+function tone(freq, dur, type = "sine", vol = 0.15, slide = 0, delay = 0) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), v = a.createGain(), t = a.currentTime + delay;
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(v).connect(a.destination); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  tick: () => tone(660, 0.08, "sine", 0.12),
+  go: () => tone(990, 0.25, "triangle", 0.16),
+  pick: () => tone(1200, 0.06, "triangle", 0.1),
+  clear: () => tone(300, 0.25, "sawtooth", 0.06, -150),
+  done: () => { tone(660, 0.12, "triangle", 0.12); tone(880, 0.16, "triangle", 0.12, 0, 0.1); },
+  correct: () => { tone(660, 0.1, "triangle", 0.15); tone(880, 0.1, "triangle", 0.15, 0, 0.09); tone(1320, 0.2, "triangle", 0.15, 0, 0.18); },
+  skip: () => tone(330, 0.2, "triangle", 0.1, -80),
+  end: () => { tone(523, 0.15, "triangle", 0.14); tone(659, 0.15, "triangle", 0.14, 0, 0.15); tone(784, 0.3, "triangle", 0.14, 0, 0.3); },
+};
+
+// ===== 筆跡 =====
+function beginStroke(owner, x, y) {
+  const s = { id: nid++, owner, done: false, pts: [{ x, y }],
+    color: app.mode === "trace" ? PCOL[owner] : PALETTE[app.color],
+    size: (app.mode === "trace" ? 7 : SIZES[app.size]) * S };
+  strokes.push(s);
+  return s;
+}
+function addPt(s, x, y) {
+  const l = s.pts[s.pts.length - 1];
+  const d = Math.hypot(x - l.x, y - l.y);
+  if (d < 1.5) return;
+  const n = Math.ceil(d / 6);   // 點距最多 6px，橡皮擦與評分才準
+  for (let i = 1; i <= n; i++) s.pts.push({ x: l.x + (x - l.x) * i / n, y: l.y + (y - l.y) * i / n });
+}
+function endStroke(s) { if (s && !s.done) { s.done = true; inkDirty = true; } }
+function eraseAt(x, y, r, owner = null) {
+  let changed = false;
+  const out = [];
+  for (const s of strokes) {
+    if (!s.done || (owner != null && s.owner !== owner)) { out.push(s); continue; }
+    let cur = null, hit = false;
+    const parts = [];
+    for (const p of s.pts) {
+      if (Math.hypot(p.x - x, p.y - y) < r) { hit = true; cur = null; }
+      else { if (!cur) { cur = { ...s, id: nid++, pts: [] }; parts.push(cur); } cur.pts.push(p); }
+    }
+    if (!hit) out.push(s); else { changed = true; out.push(...parts); }
+  }
+  if (changed) { strokes = out; inkDirty = true; }
+}
+// 結束所有進行中的筆畫（換關、時間到、清除時用）
+function endActive(owner = null) {
+  for (const t of tracks) if (t.stroke && (owner == null || t.stroke.owner === owner)) { endStroke(t.stroke); t.stroke = null; penForceUp(t.pen); }
+  for (const [, p] of ptrs) if (p.stroke && (owner == null || p.stroke.owner === owner)) { endStroke(p.stroke); p.stroke = null; }
+}
+function clearInk(owner = null) {
+  endActive(owner);
+  strokes = owner == null ? [] : strokes.filter((s) => s.owner !== owner);
+  inkDirty = true;
+}
+function drawStroke(ctx, s) {
+  const p = s.pts;
+  if (!p.length) return;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.shadowColor = s.color; ctx.shadowBlur = 12 * S;
+  ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = s.size;
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(p[0].x, p[0].y);
+    if (p.length === 1) { ctx.lineTo(p[0].x + 0.01, p[0].y); return; }
+    for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(p[i].x, p[i].y, (p[i].x + p[i + 1].x) / 2, (p[i].y + p[i + 1].y) / 2);
+    ctx.lineTo(p[p.length - 1].x, p[p.length - 1].y);
+  };
+  path(); ctx.stroke();
+  ctx.shadowBlur = 0; ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = Math.max(1.2, s.size * 0.35);
+  path(); ctx.stroke();
+}
+function renderInk() {
+  if (!inkDirty) return;
+  inkDirty = false;
+  ig.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ig.clearRect(0, 0, W, H);
+  for (const s of strokes) if (s.done) drawStroke(ig, s);
+}
+
+// ===== 模式規則 =====
+const playing = () => app.mode !== "menu";
+function canDraw(owner) {
+  if (app.mode === "free") return true;
+  if (app.mode === "trace") return app.phase === "draw" && !tr.done[owner];
+  if (app.mode === "guess") return app.phase === "draw";
+  return false;
+}
+const ownerAtX = (x) => (app.mode === "trace" && app.duo && x >= W / 2 ? 1 : 0);
+function traceBoxes() {
+  const n = app.duo ? 2 : 1;
+  const cw = W / n;
+  const size = Math.min(cw * 0.78, H * 0.6, 560 * S);
+  return Array.from({ length: n }, (_, i) => ({ x: cw * i + (cw - size) / 2, y: H * 0.53 - size / 2, size }));
+}
+function ownerStrokes(p, box) {
+  return strokes.filter((s) => s.owner === p).map((s) => s.pts.map((q) => [(q.x - box.x) / box.size, (q.y - box.y) / box.size]));
+}
+
+// ===== 手部偵測 =====
+let mp = null, landmarker = null, lastVideoTime = -1, lastResult = null, handsRes = null, handsT = 0;
+let tracks = [], nextTrackId = 1, hands = [];
+function toScreen(lm) {
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh);
+  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: W - (lm.x * vw * s + ox), y: lm.y * vh * s + oy };   // 鏡像
+}
+const PEN_GAIN = 1.3;
+function penTarget(p, side) {
+  const cx = app.mode === "trace" && app.duo ? (side ? W * 0.75 : W * 0.25) : W / 2;
+  return { x: clamp(cx + (p.x - cx) * PEN_GAIN, 0, W), y: clamp(H / 2 + (p.y - H / 2) * PEN_GAIN, 0, H) };
+}
+const mkTrack = () => ({ id: nextTrackId++, f: new OneEuro2D(1.2, 0.006 / S, 1.0), pen: makePen(), gest: makeGesture(),
+  stroke: null, cur: null, dwellEl: null, dwellT: 0, missT: 0, pose: "other", erase: false });
+const trackOwner = (t) => (app.mode === "trace" && app.duo ? t.side : 0);
+
+function dwellTarget(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const b = el && el.closest("[data-dwell]");
+  if (!b || b.disabled) return null;
+  if (b.closest(".hidden")) return null;
+  return b;
+}
+function dwellStep(t, el, dt) {
+  if (el !== t.dwellEl) { t.dwellEl = el; t.dwellT = 0; return; }
+  if (!el || t.dwellT < 0) return;
+  t.dwellT += dt;
+  if (t.dwellT >= Number(el.dataset.dwell || 1)) { t.dwellT = -1; el.click(); }
+}
+function applyPen(t, evs, owner) {
+  for (const e of evs) {
+    if (e.type === "start") t.stroke = beginStroke(owner, e.pt.x, e.pt.y);
+    else if (e.type === "move" && t.stroke) addPt(t.stroke, e.pt.x, e.pt.y);
+    else if (e.type === "end") { endStroke(t.stroke); t.stroke = null; }
+  }
+}
+function updateHands() {
+  const res = lastResult;
+  if (res === handsRes) return;
+  const now = app.now;
+  const dt = handsT ? Math.min(0.2, Math.max(0.001, (now - handsT) / 1000)) : 1 / 30;
+  handsT = now; handsRes = res;
+  let hs = (res?.landmarks || []).map((lm) => {
+    const pts = lm.map(toScreen);
+    const palmC = [0, 5, 9, 13, 17].reduce((a, k) => ({ x: a.x + pts[k].x / 5, y: a.y + pts[k].y / 5 }), { x: 0, y: 0 });
+    return { lm, pts, palmC, P: handPose(lm) };
+  });
+  hs = hs.filter((h, i) => !hs.some((o, j) => j < i && Math.hypot(o.palmC.x - h.palmC.x, o.palmC.y - h.palmC.y) < 40 * S));
+  const before = tracks;
+  tracks = matchTracks(tracks, hs, dt, W, S, mkTrack);
+  for (const t of before) if (!tracks.includes(t) && t.stroke) { endStroke(t.stroke); t.stroke = null; }
+  for (const h of hs) {
+    const t = h.track, owner = trackOwner(t);
+    t.cur = t.f.filter(penTarget(h.pts[8], t.side), dt);
+    t.palmPt = h.palmC; t.pose = h.P.pose;
+    const ge = gestureStep(t.gest, h.P, dt);
+    t.erase = ge.erase;
+    const el = ge.erase ? null : dwellTarget(t.cur.x, t.cur.y);
+    dwellStep(t, el, dt);
+    const isDraw = ge.isDraw && !el && canDraw(owner);
+    applyPen(t, penStep(t.pen, isDraw, dt, { x: t.cur.x, y: t.cur.y }), owner);
+    if (ge.erase && playing()) {
+      const r = 70 * S;
+      if (app.mode === "trace") { if (canDraw(owner)) eraseAt(h.palmC.x, h.palmC.y, r, owner); }
+      else if (app.mode === "free" || app.phase === "draw") eraseAt(h.palmC.x, h.palmC.y, r);
+    }
+    if (ge.pinch && (app.mode === "free" || app.mode === "guess")) { setColor((app.color + 1) % PALETTE.length); flash(`換色`, PALETTE[app.color], 0.6, t.cur.x, t.cur.y - 40 * S); }
+    if (ge.thumb) onThumb(owner);
+  }
+  for (const t of tracks) if (!t.seen) {
+    gestureStep(t.gest, null, dt);
+    applyPen(t, penStep(t.pen, false, dt, null), trackOwner(t));
+    t.dwellEl = null; t.dwellT = 0; t.erase = false;
+  }
+  hands = hs;
+}
+function onThumb(owner) {
+  if (app.mode === "guess" && app.phase === "draw") correct();
+  else if (app.mode === "trace" && app.phase === "draw") markDone(owner);
+}
+
+// ===== 滑鼠／觸控（每個 pointer 各自一筆，可多指同時畫）=====
+const ptrs = new Map();
+let mouse = { x: -99, y: -99, on: false };
+cv.addEventListener("pointerdown", (e) => {
+  if (!playing()) return;
+  audio();
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  const owner = ownerAtX(e.clientX);
+  const erase = e.button === 2 || (app.mode === "free" && app.eraser);
+  if (erase) { ptrs.set(e.pointerId, { erase: true, owner }); doPtrErase(e.clientX, e.clientY, owner); return; }
+  if (!canDraw(owner)) return;
+  ptrs.set(e.pointerId, { stroke: beginStroke(owner, e.clientX, e.clientY), owner });
+});
+function doPtrErase(x, y, owner) {
+  const r = (app.mode === "free" ? SIZES[app.size] * 2.5 + 14 : 30) * S;
+  if (app.mode === "trace") { if (canDraw(owner)) eraseAt(x, y, r, owner); }
+  else if (app.mode === "free" || app.phase === "draw") eraseAt(x, y, r);
+}
+addEventListener("pointermove", (e) => {
+  mouse = { x: e.clientX, y: e.clientY, on: e.pointerType === "mouse" };
+  const p = ptrs.get(e.pointerId);
+  if (!p) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const q of evs.length ? evs : [e]) {
+    if (p.erase) doPtrErase(q.clientX, q.clientY, p.owner);
+    else if (p.stroke) addPt(p.stroke, q.clientX, q.clientY);
+  }
+});
+const ptrEnd = (e) => { const p = ptrs.get(e.pointerId); if (p?.stroke) endStroke(p.stroke); ptrs.delete(e.pointerId); };
+addEventListener("pointerup", ptrEnd);
+addEventListener("pointercancel", ptrEnd);
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// ===== 工具列 =====
+const swWrap = $("swatches");
+PALETTE.forEach((c, i) => {
+  const b = document.createElement("button");
+  b.className = "sw" + (i === 0 ? " sel" : ""); b.style.setProperty("--c", c); b.dataset.dwell = "0.45"; b.title = "顏色";
+  b.addEventListener("click", () => { setColor(i); sfx.pick(); });
+  swWrap.append(b);
+});
+function setColor(i) {
+  app.color = i; app.eraser = false;
+  [...swWrap.children].forEach((b, k) => b.classList.toggle("sel", k === i));
+  $("eraserBtn").classList.remove("sel");
+}
+document.querySelectorAll("[data-size]").forEach((b) => b.addEventListener("click", () => {
+  app.size = Number(b.dataset.size); sfx.pick();
+  document.querySelectorAll("[data-size]").forEach((o) => o.classList.toggle("sel", o === b));
+}));
+$("eraserBtn").addEventListener("click", () => { app.eraser = !app.eraser; $("eraserBtn").classList.toggle("sel", app.eraser); sfx.pick(); });
+$("undoBtn").addEventListener("click", undo);
+$("clearBtn").addEventListener("click", () => { clearInk(); sfx.clear(); flash("已清除", "#ff4d6d", 0.8); });
+$("saveBtn").addEventListener("click", savePNG);
+$("menuBtn").addEventListener("click", toMenu);
+$("okBtn").addEventListener("click", correct);
+$("skipBtn").addEventListener("click", skip);
+document.querySelectorAll(".traceB [data-act]").forEach((b) => b.addEventListener("click", () => {
+  const p = Number(b.dataset.p);
+  if (b.dataset.act === "done") markDone(p);
+  else if (canDraw(p)) { clearInk(p); sfx.clear(); }
+}));
+function undo() {
+  for (let i = strokes.length - 1; i >= 0; i--) if (strokes[i].done) { strokes.splice(i, 1); inkDirty = true; sfx.pick(); return; }
+}
+function savePNG() {
+  const c = document.createElement("canvas");
+  c.width = W * DPR; c.height = H * DPR;
+  const x = c.getContext("2d");
+  x.fillStyle = "#05070d"; x.fillRect(0, 0, c.width, c.height);
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  for (const s of strokes) drawStroke(x, s);
+  const d = new Date(), z = (n) => String(n).padStart(2, "0");
+  const name = `空中畫圖_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
+  c.toBlob((b) => {
+    if (!b) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }, "image/png");
+  sfx.done(); flash("已存成 PNG", "#7cff6b", 1.2);
+}
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { if (playing()) toMenu(); return; }
+  if (!playing()) return;
+  if (app.mode === "guess" && app.phase === "draw") {
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); correct(); }
+    else if (e.key === "s" || e.key === "S") skip();
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z") && app.mode !== "trace") { e.preventDefault(); undo(); }
+  if (app.mode === "trace" && e.key === "Enter" && !app.duo) markDone(0);
+});
+
+// ===== 面板 =====
+function showPanel(html, buttons = [], low = false) {
+  panelCard.innerHTML = html;
+  if (buttons.length) {
+    const wrap = document.createElement("div"); wrap.className = "btns";
+    for (const b of buttons) {
+      const el = document.createElement("button");
+      el.className = "main" + (b.alt ? " alt" : ""); el.textContent = b.label; el.dataset.dwell = String(b.dwell || 1.0);
+      el.addEventListener("click", () => { audio(); b.fn(); });
+      wrap.append(el);
+    }
+    panelCard.append(wrap);
+  }
+  panel.classList.toggle("low", low);
+  panel.classList.remove("hidden");
+}
+const hidePanel = () => panel.classList.add("hidden");
+function flash(text, color = "#fff", sec = 1.2, x = null, y = null) {
+  if (x == null) flashes = flashes.filter((f) => f.x != null);   // 大字訊息一次只顯示一則
+  flashes.push({ text, color, t: sec, max: sec, x, y }); }
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ===== 主選單 =====
+document.querySelectorAll(".mode").forEach((b) => b.addEventListener("click", () => {
+  menuSel.mode = b.dataset.mode; menu.dataset.mode = menuSel.mode; sfx.pick();
+  document.querySelectorAll(".mode").forEach((o) => o.classList.toggle("sel", o === b));
+}));
+document.querySelectorAll("[data-players]").forEach((b) => b.addEventListener("click", () => {
+  menuSel.players = Number(b.dataset.players); sfx.pick();
+  document.querySelectorAll("[data-players]").forEach((o) => o.classList.toggle("sel", o === b));
+}));
+function toMenu() {
+  endActive();
+  app.mode = "menu"; app.phase = "";
+  document.body.className = "";
+  hidePanel(); menu.classList.remove("hidden");
+}
+function startGame() {
+  audio();
+  menu.classList.add("hidden"); hidePanel();
+  app.mode = menuSel.mode;
+  app.duo = app.mode !== "free" && menuSel.players === 2;
+  app.eraser = false; $("eraserBtn").classList.remove("sel");
+  clearInk(); flashes = [];
+  document.body.className = `playing mode-${app.mode}${app.duo ? " duo" : ""} ${app.input}`;
+  if (app.mode === "free") { app.phase = "draw"; flash("開始畫吧！", "#00e5ff", 1.2); }
+  else if (app.mode === "trace") startTrace();
+  else startGuess();
+}
+
+// ===== 臨摹挑戰 =====
+function pickLevels(n) {
+  const tiers = [0, 1, 2].map((t) => shuffle(SHAPES.map((_, i) => i).filter((i) => SHAPES[i].tier === t)));
+  if (n >= SHAPES.length) return [0, 1, 2].flatMap((t) => SHAPES.map((_, i) => i).filter((i) => SHAPES[i].tier === t));
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = Math.min(2, Math.floor(i * 3 / n));
+    out.push(tiers[t].pop() ?? tiers.find((x) => x.length).pop());
+  }
+  return out;
+}
+function startTrace() {
+  const n = app.duo ? Number($("rdSel").value) : Number($("lvSel").value);
+  tr.levels = pickLevels(n); tr.li = 0; tr.hist = []; tr.wins = [0, 0]; tr.total = [0, 0];
+  startTraceLevel();
+}
+function startTraceLevel() {
+  clearInk();
+  tr.shape = SHAPES[tr.levels[tr.li]];
+  tr.limit = traceLimit(tr.shape);
+  tr.done = [false, !app.duo]; tr.res = [null, null];
+  app.phase = "ready"; app.t = 3.0; tr.lastTick = 4;
+  hidePanel();
+}
+function markDone(p) {
+  if (app.mode !== "trace" || app.phase !== "draw" || tr.done[p]) return;
+  tr.done[p] = true; endActive(p); sfx.done();
+  if (app.duo) flash(`P${p + 1} 完成`, PCOL[p], 1.0, traceBoxes()[p].x + traceBoxes()[p].size / 2, traceBoxes()[p].y - 50 * S);
+}
+function finishTraceLevel() {
+  endActive();
+  const boxes = traceBoxes();
+  const n = app.duo ? 2 : 1;
+  for (let p = 0; p < n; p++) {
+    const r = scoreTrace(tr.shape.strokes, ownerStrokes(p, boxes[p]));
+    r.devPx = r.dev * boxes[p].size;
+    tr.res[p] = r; tr.total[p] += r.score;
+  }
+  app.phase = "result"; app.t = 0;
+  const last = tr.li >= tr.levels.length - 1;
+  const detail = (r) => `覆蓋 ${Math.round(r.coverage * 100)}%・精準 ${Math.round(r.precision * 100)}%・平均偏離 ${Math.round(r.devPx)} px`;
+  let html;
+  if (app.duo) {
+    const [a, b] = tr.res;
+    const w = a.score === b.score ? -1 : a.score > b.score ? 0 : 1;
+    if (w >= 0) tr.wins[w]++;
+    tr.hist.push({ name: tr.shape.name, s: [a.score, b.score], w });
+    html = `<h2>第 ${tr.li + 1} 回合・${esc(tr.shape.name)}</h2>
+      <p>${w < 0 ? "平手！" : `<b class="${w ? "p2c" : "p1c"}">P${w + 1} 拿下這回合</b>`}　目前 <b class="p1c">${tr.wins[0]}</b> : <b class="p2c">${tr.wins[1]}</b></p>
+      <div class="scores"><div><b class="p1c">${a.score}</b><small>P1　${detail(a)}</small></div><div><b class="p2c">${b.score}</b><small>P2　${detail(b)}</small></div></div>`;
+  } else {
+    const r = tr.res[0];
+    tr.hist.push({ name: tr.shape.name, s: [r.score] });
+    html = `<h2>第 ${tr.li + 1} 關・${esc(tr.shape.name)}</h2>
+      <div class="scores"><div><b style="color:${r.score >= 80 ? "var(--lime)" : r.score >= 50 ? "var(--amber)" : "var(--red)"}">${r.score}</b><small>${detail(r)}</small></div></div>
+      <p>${r.score >= 90 ? "太完美了！" : r.score >= 75 ? "很準！" : r.score >= 50 ? "不錯，再穩一點。" : r.score > 0 ? "沿著虛線慢慢畫會更高分。" : "這關沒有畫到。"}　累計 ${tr.total[0]} 分</p>`;
+  }
+  sfx.end();
+  showPanel(html, [{ label: last ? "看總成績 ▶" : (app.duo ? "下一回合 ▶" : "下一關 ▶"), fn: nextTrace, dwell: 1.0 },
+    { label: "回選單", fn: toMenu, alt: true, dwell: 1.5 }], true);
+}
+function nextTrace() {
+  if (app.mode !== "trace" || app.phase !== "result") return;
+  if (tr.li < tr.levels.length - 1) { tr.li++; startTraceLevel(); return; }
+  app.phase = "final";
+  let html;
+  const rows = tr.hist.map((h, i) => `<tr><td>${i + 1}</td><td>${esc(h.name)}</td>${h.s.map((s, k) => `<td class="${k ? "p2c" : app.duo ? "p1c" : ""}">${s}</td>`).join("")}</tr>`).join("");
+  if (app.duo) {
+    const [a, b] = tr.wins;
+    const w = a !== b ? (a > b ? 0 : 1) : tr.total[0] !== tr.total[1] ? (tr.total[0] > tr.total[1] ? 0 : 1) : -1;
+    html = `<h1>${w < 0 ? "平手！" : `P${w + 1} 獲勝！`}</h1>
+      <p>回合 <b class="p1c">${a}</b> : <b class="p2c">${b}</b>${a === b && w >= 0 ? "（同回合數，比總分）" : ""}</p>
+      <div class="scores"><div><b class="p1c">${tr.total[0]}</b><small>P1 總分</small></div><div><b class="p2c">${tr.total[1]}</b><small>P2 總分</small></div></div>
+      <table class="hist"><tr><th>#</th><th>圖形</th><th class="p1c">P1</th><th class="p2c">P2</th></tr>${rows}</table>`;
+  } else {
+    const avg = Math.round(tr.total[0] / tr.levels.length);
+    const isBest = avg > best;
+    if (isBest) { best = avg; try { localStorage.setItem("handdraw-trace-best", String(best)); } catch {} }
+    html = `<h1>臨摹完成</h1>
+      <div class="scores"><div><b>${avg}</b><small>平均分數</small></div><div><b>${tr.total[0]}</b><small>總分（${tr.levels.length} 關）</small></div><div><b>${best}</b><small>${isBest ? "新紀錄！" : "最佳平均"}</small></div></div>
+      <table class="hist"><tr><th>#</th><th>圖形</th><th>分數</th></tr>${rows}</table>`;
+  }
+  sfx.end();
+  showPanel(html, [{ label: "再玩一次", fn: startGame }, { label: "回選單", fn: toMenu, alt: true, dwell: 1.5 }]);
+}
+
+// ===== 你畫我猜 =====
+const teamName = (t) => (gs.teams === 2 ? `P${t + 1} 隊` : "畫家");
+const teamCls = (t) => (gs.teams === 2 ? (t ? "p2c" : "p1c") : "");
+function startGuess() {
+  gs.teams = app.duo ? 2 : 1; gs.sec = Number($("secSel").value); gs.turnsPer = Number($("turnSel").value);
+  gs.turn = 0; gs.score = [0, 0]; gs.log = [];
+  if (gs.deck.length < 20) gs.deck = shuffle([...WORDS]);
+  startTurn();
+}
+const totalTurns = () => gs.teams * gs.turnsPer;
+function startTurn() {
+  gs.team = gs.turn % gs.teams; gs.t = gs.sec; gs.turnScore = 0;
+  clearInk();
+  app.phase = "intro";
+  const round = Math.floor(gs.turn / gs.teams) + 1;
+  showPanel(`<h2>第 ${round} 輪・<span class="${teamCls(gs.team)}">${teamName(gs.team)}</span>${gs.teams === 2 ? "當畫家" : ""}</h2>
+    <p>畫家站到鏡頭前，其他人<b>先別看螢幕</b>。<br>畫家準備好就按下面的按鈕看題目（手指停在按鈕上也可以）。</p>`,
+    [{ label: "我是畫家，看題目 👀", fn: showWord, dwell: 1.2 }]);
+}
+function showWord() {
+  if (app.mode !== "guess") return;
+  if (!gs.deck.length) gs.deck = shuffle([...WORDS]);
+  gs.word = gs.deck.pop();
+  app.phase = "word";
+  showPanel(`<p>題目（猜的人別偷看！）・類別：${gs.word.c}</p><div class="word">${esc(gs.word.w)}</div>
+    <p>在空中畫出來，不能寫字、不能說話。猜的人用嘴巴猜；<br>猜對時按「答對」、空白鍵，或畫家比 👍。剩 <b>${Math.ceil(gs.t)}</b> 秒。</p>`,
+    [{ label: "開始畫 ▶", fn: beginDraw, dwell: 1.0 }, { label: "換一題", fn: () => { gs.deck.unshift(gs.word); showWord(); }, alt: true, dwell: 1.2 }]);
+}
+function beginDraw() { if (app.mode !== "guess" || app.phase !== "word") return; hidePanel(); clearInk(); app.phase = "draw"; sfx.go(); }
+function correct() {
+  if (app.mode !== "guess" || app.phase !== "draw") return;
+  gs.score[gs.team]++; gs.turnScore++;
+  gs.log.push({ team: gs.team, w: gs.word.w, ok: true });
+  sfx.correct(); flash(`答對！${gs.word.w}`, "#7cff6b", 1.5);
+  showWord();
+}
+function skip() {
+  if (app.mode !== "guess" || app.phase !== "draw") return;
+  gs.log.push({ team: gs.team, w: gs.word.w, ok: false });
+  sfx.skip(); flash(`跳過：${gs.word.w}`, "#ffb547", 1.2);
+  showWord();
+}
+function endTurn() {
+  endActive();
+  app.phase = "turnEnd";
+  gs.log.push({ team: gs.team, w: gs.word.w, ok: false, timeout: true });
+  sfx.end();
+  const last = gs.turn >= totalTurns() - 1;
+  const sc = gs.teams === 2 ? `<p>目前比分 <b class="p1c">P1 隊 ${gs.score[0]}</b> : <b class="p2c">${gs.score[1]} P2 隊</b></p>` : `<p>目前總分 <b>${gs.score[0]}</b></p>`;
+  showPanel(`<h2>時間到！</h2><p>這題是「<b style="color:var(--amber)">${esc(gs.word.w)}</b>」</p>
+    <div class="scores"><div><b class="${teamCls(gs.team)}">${gs.turnScore}</b><small>${teamName(gs.team)}本輪答對</small></div></div>${sc}`,
+    [{ label: last ? "看結果 ▶" : "下一輪 ▶", fn: () => { if (last) guessFinal(); else { gs.turn++; startTurn(); } } }]);
+}
+function guessFinal() {
+  app.phase = "final";
+  const ok = (t) => gs.log.filter((l) => l.team === t && l.ok).map((l) => esc(l.w)).join("、") || "（無）";
+  let html;
+  if (gs.teams === 2) {
+    const [a, b] = gs.score;
+    const w = a === b ? -1 : a > b ? 0 : 1;
+    html = `<h1>${w < 0 ? "平手！" : `P${w + 1} 隊獲勝！`}</h1>
+      <div class="scores"><div><b class="p1c">${a}</b><small>P1 隊答對：${ok(0)}</small></div><div><b class="p2c">${b}</b><small>P2 隊答對：${ok(1)}</small></div></div>`;
+  } else {
+    html = `<h1>你畫我猜結束</h1><div class="scores"><div><b>${gs.score[0]}</b><small>共答對 ${gs.score[0]} 題（${gs.turnsPer} 輪 × ${gs.sec} 秒）<br>${ok(0)}</small></div></div>`;
+  }
+  showPanel(html, [{ label: "再玩一次", fn: startGame }, { label: "回選單", fn: toMenu, alt: true, dwell: 1.5 }]);
+}
+
+// ===== 流程更新 =====
+function updateFlow(dt) {
+  if (app.mode === "trace") {
+    if (app.phase === "ready") {
+      app.t -= dt;
+      const k = Math.ceil(app.t);
+      if (k < tr.lastTick && k > 0) { tr.lastTick = k; sfx.tick(); }
+      if (app.t <= 0) { app.phase = "draw"; app.t = tr.limit; sfx.go(); }
+    } else if (app.phase === "draw") {
+      app.t -= dt;
+      if (app.t <= 0 || (tr.done[0] && tr.done[1])) finishTraceLevel();
+    }
+  } else if (app.mode === "guess" && app.phase === "draw") {
+    const before = Math.ceil(gs.t);
+    gs.t -= dt;
+    if (Math.ceil(gs.t) < before && gs.t <= 5 && gs.t > 0) sfx.tick();
+    if (gs.t <= 0) { gs.t = 0; endTurn(); }
+  }
+  for (const f of flashes) f.t -= dt;
+  flashes = flashes.filter((f) => f.t > 0);
+}
+
+// ===== 繪圖 =====
+function drawBackground() {
+  if (app.input === "hand") { g.fillStyle = "rgba(5,7,13,.45)"; g.fillRect(0, 0, W, H); }
+  else {
+    const gr = g.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.8);
+    gr.addColorStop(0, "#0b1222"); gr.addColorStop(1, "#04060b");
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  }
+  g.strokeStyle = "rgba(255,255,255,.035)"; g.lineWidth = 1;
+  const step = 44 * S;
+  g.beginPath();
+  for (let x = (W / 2) % step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
+  for (let y = (H / 2) % step; y < H; y += step) { g.moveTo(0, y); g.lineTo(W, y); }
+  g.stroke();
+  if (app.mode === "guess" && gs.teams === 2 && app.phase === "draw") {
+    g.strokeStyle = PCOL[gs.team]; g.lineWidth = 6 * S; g.shadowColor = PCOL[gs.team]; g.shadowBlur = 24 * S;
+    g.strokeRect(3 * S, 3 * S, W - 6 * S, H - 6 * S); g.shadowBlur = 0;
+  }
+}
+function drawTrace() {
+  const boxes = traceBoxes();
+  if (app.duo) {
+    g.setLineDash([8 * S, 10 * S]); g.strokeStyle = "rgba(255,255,255,.18)"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.stroke(); g.setLineDash([]);
+  }
+  boxes.forEach((b, p) => {
+    const col = app.duo ? PCOL[p] : "#00e5ff";
+    g.strokeStyle = "rgba(255,255,255,.08)"; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(b.x - 12 * S, b.y - 12 * S, b.size + 24 * S, b.size + 24 * S, 16 * S); g.stroke();
+    // 目標虛線
+    g.save();
+    g.setLineDash([10 * S, 9 * S]); g.lineCap = "round"; g.lineJoin = "round";
+    g.strokeStyle = "rgba(230,240,255,.6)"; g.lineWidth = 4 * S; g.shadowColor = "rgba(180,220,255,.6)"; g.shadowBlur = 8 * S;
+    for (const s of tr.shape.strokes) {
+      g.beginPath();
+      s.forEach(([x, y], i) => (i ? g.lineTo(b.x + x * b.size, b.y + y * b.size) : g.moveTo(b.x + x * b.size, b.y + y * b.size)));
+      g.stroke();
+    }
+    g.setLineDash([]); g.shadowBlur = 0;
+    tr.shape.strokes.forEach((s, i) => {   // 起筆點與筆順
+      const [x, y] = s[0];
+      g.fillStyle = col; g.beginPath(); g.arc(b.x + x * b.size, b.y + y * b.size, 7 * S, 0, 7); g.fill();
+      if (tr.shape.strokes.length > 1) { g.fillStyle = "#05070d"; g.font = `700 ${10 * S}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(i + 1, b.x + x * b.size, b.y + y * b.size + 0.5); }
+    });
+    g.restore();
+    // 標題與計時
+    g.textAlign = "center"; g.textBaseline = "alphabetic";
+    g.fillStyle = col; g.font = `800 ${26 * S}px "Segoe UI","Microsoft JhengHei",sans-serif`;
+    g.fillText(`${app.duo ? `P${p + 1}・` : ""}${tr.shape.name}`, b.x + b.size / 2, b.y - 26 * S);
+    const frac = app.phase === "draw" ? clamp(app.t / tr.limit, 0, 1) : app.phase === "ready" ? 1 : 0;
+    const by = b.y + b.size + 22 * S;
+    g.fillStyle = "rgba(255,255,255,.1)"; g.fillRect(b.x, by, b.size, 6 * S);
+    g.fillStyle = frac < 0.25 ? "#ff4d6d" : col; g.fillRect(b.x, by, b.size * frac, 6 * S);
+    if (app.phase === "draw") {
+      g.fillStyle = "rgba(216,230,255,.85)"; g.font = `600 ${15 * S}px sans-serif`;
+      g.fillText(tr.done[p] ? "✔ 完成，等對手…" : `剩 ${app.t.toFixed(1)} 秒`, b.x + b.size / 2, by + 26 * S);
+    }
+    if (app.phase === "ready") {
+      g.fillStyle = col; g.font = `900 ${150 * S}px sans-serif`; g.textBaseline = "middle";
+      g.shadowColor = col; g.shadowBlur = 30 * S;
+      g.fillText(Math.ceil(app.t), b.x + b.size / 2, b.y + b.size / 2); g.shadowBlur = 0;
+    }
+    if ((app.phase === "result" || app.phase === "final") && tr.res[p]) {
+      g.fillStyle = col; g.font = `900 ${90 * S}px sans-serif`; g.textBaseline = "middle";
+      g.shadowColor = col; g.shadowBlur = 30 * S; g.globalAlpha = 0.9;
+      g.fillText(tr.res[p].score, b.x + b.size / 2, b.y + b.size * 0.15); g.shadowBlur = 0; g.globalAlpha = 1;
+    }
+  });
+}
+function drawFlashes() {
+  for (const f of flashes) {
+    const a = clamp(f.t / Math.min(0.4, f.max), 0, 1);
+    g.globalAlpha = a; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = f.color; g.shadowColor = f.color; g.shadowBlur = 20 * S;
+    const big = f.x == null;
+    g.font = `800 ${(big ? 44 : 22) * S}px "Segoe UI","Microsoft JhengHei",sans-serif`;
+    g.fillText(f.text, big ? W / 2 : f.x, big ? H * 0.3 - (1 - f.t / f.max) * 30 * S : f.y - (1 - f.t / f.max) * 20 * S);
+    g.shadowBlur = 0; g.globalAlpha = 1;
+  }
+}
+const POSE_TXT = { draw: "☝️ 下筆", open: "✋ 擦除", fist: "✊ 提筆", pinch: "🤏 捏合", thumb: "👍 比讚", other: "提筆" };
+function drawCursors() {
+  fg.setTransform(DPR, 0, 0, DPR, 0, 0);
+  fg.clearRect(0, 0, W, H);
+  if (app.input === "hand") {
+    for (const h of hands) {   // 淡淡的手部骨架
+      fg.strokeStyle = "rgba(160,200,255,.22)"; fg.lineWidth = 2;
+      fg.beginPath();
+      for (const { start, end } of mp?.HandLandmarker?.HAND_CONNECTIONS || []) { fg.moveTo(h.pts[start].x, h.pts[start].y); fg.lineTo(h.pts[end].x, h.pts[end].y); }
+      fg.stroke();
+    }
+    for (const t of tracks) {
+      if (!t.cur || !t.seen) continue;
+      const owner = trackOwner(t);
+      const col = app.mode === "trace" ? PCOL[owner] : app.mode === "menu" ? "#00e5ff" : PALETTE[app.color];
+      if (t.erase) {
+        fg.strokeStyle = "rgba(255,255,255,.7)"; fg.setLineDash([6, 6]); fg.lineWidth = 2;
+        fg.beginPath(); fg.arc(t.palmPt.x, t.palmPt.y, 70 * S, 0, 7); fg.stroke(); fg.setLineDash([]);
+        continue;
+      }
+      const r = (t.pen.down ? 9 : 12) * S;
+      fg.shadowColor = col; fg.shadowBlur = 14 * S;
+      if (t.pen.down) { fg.fillStyle = col; fg.beginPath(); fg.arc(t.cur.x, t.cur.y, r, 0, 7); fg.fill(); }
+      else { fg.strokeStyle = col; fg.lineWidth = 2.5; fg.beginPath(); fg.arc(t.cur.x, t.cur.y, r, 0, 7); fg.stroke(); }
+      fg.shadowBlur = 0;
+      if (t.dwellEl && t.dwellT > 0) {
+        const need = Number(t.dwellEl.dataset.dwell || 1);
+        fg.strokeStyle = "#ffffff"; fg.lineWidth = 4;
+        fg.beginPath(); fg.arc(t.cur.x, t.cur.y, 22 * S, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * clamp(t.dwellT / need, 0, 1)); fg.stroke();
+      }
+      if (app.mode === "trace" && app.duo) {
+        fg.fillStyle = col; fg.font = `700 ${13 * S}px sans-serif`; fg.textAlign = "center";
+        fg.fillText(`P${owner + 1}`, t.cur.x, t.cur.y - 20 * S);
+      }
+    }
+  } else if (mouse.on && playing() && app.mode === "free" && app.eraser) {
+    fg.strokeStyle = "rgba(255,255,255,.7)"; fg.lineWidth = 1.5;
+    fg.beginPath(); fg.arc(mouse.x, mouse.y, (SIZES[app.size] * 2.5 + 14) * S, 0, 7); fg.stroke();
+  }
+}
+const hc = {};
+function setText(id, s) { if (hc[id] !== s) { hc[id] = s; $(id).textContent = s; } }
+function updateHud() {
+  if (app.input === "hand") {
+    const seen = tracks.filter((t) => t.seen);
+    setText("stText", seen.length ? seen.map((t) => `${app.duo && app.mode === "trace" ? `P${t.side + 1} ` : ""}${POSE_TXT[t.pose] || ""}`).join("　") : "看不到手");
+    setText("stSub", seen.length ? "只伸食指＝畫｜張手＝擦｜捏合＝換色" : "把手舉到鏡頭前，掌心朝鏡頭");
+  } else {
+    setText("stText", "滑鼠／觸控模式");
+    setText("stSub", "左鍵拖曳畫線，右鍵拖曳擦除");
+  }
+  if (app.mode === "free") { setText("info1", "自由畫"); setText("info2", `${strokes.length} 筆`); setText("info3", app.eraser ? "橡皮擦" : `筆粗：${["細", "中", "粗"][app.size]}`); }
+  else if (app.mode === "trace") {
+    setText("info1", app.duo ? `雙人臨摹・第 ${tr.li + 1}/${tr.levels.length} 回合` : `臨摹挑戰・第 ${tr.li + 1}/${tr.levels.length} 關`);
+    setText("info2", app.duo ? `${tr.wins[0]} : ${tr.wins[1]}` : `${tr.total[0]} 分`);
+    setText("info3", app.duo ? `總分 ${tr.total[0]} : ${tr.total[1]}` : `最佳平均 ${best}`);
+  } else if (app.mode === "guess") {
+    setText("info1", `你畫我猜・${teamName(gs.team)}${gs.teams === 2 ? "畫" : ""}`);
+    setText("info2", `${Math.ceil(gs.t)} 秒`);
+    setText("info3", gs.teams === 2 ? `P1 隊 ${gs.score[0]} : ${gs.score[1]} P2 隊` : `答對 ${gs.score[0]} 題`);
+  }
+}
+
+// ===== 主迴圈 =====
+let prevT = performance.now();
+function tick(now) {
+  app.now = now;
+  const dt = Math.min((now - prevT) / 1000, 0.05); prevT = now;
+  if (app.input === "hand" && landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try { lastResult = landmarker.detectForVideo(video, now); } catch (e) { console.error(e); }
+  }
+  if (app.input === "hand") updateHands();
+  if (playing()) updateFlow(dt);
+
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  drawBackground();
+  if (app.mode === "trace" && tr.shape) drawTrace();
+  renderInk();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(ink, 0, 0);
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  for (const s of strokes) if (!s.done) drawStroke(g, s);
+  g.shadowBlur = 0;
+  drawFlashes();
+  drawCursors();
+  if (playing()) updateHud();
+}
+function loop() { requestAnimationFrame(loop); tick(performance.now()); }
+resize();
+requestAnimationFrame(loop); // RAF_START
+
+// ===== 鏡頭與模型 =====
+function showError(title, msg) {
+  errBox.innerHTML = "";
+  const s = document.createElement("strong"); s.textContent = title;
+  errBox.append(s, document.createTextNode(msg));
+  errBox.classList.add("show");
+  camBtn.disabled = false; camBtn.textContent = "重新嘗試";
+}
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS 或 localhost 存取鏡頭。可以先用滑鼠／觸控玩。" };
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream;
+    await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+    await video.play();
+    stream.getVideoTracks()[0].addEventListener("ended", () => {
+      app.input = null; video.classList.remove("on"); video.srcObject = null;
+      toMenu();
+      showError("鏡頭已中斷", "攝影機連線已結束，請重新開啟。");
+    });
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點網址列左側的鎖頭圖示，把「攝影機」改成「允許」後重新嘗試；或改用滑鼠／觸控玩。"],
+      SecurityError: ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭。"],
+      NotFoundError: ["找不到鏡頭", "沒有偵測到攝影機，可以改用滑鼠／觸控玩。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
+      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg };
+  }
+}
+async function loadModel() {
+  if (landmarker) return;
+  try { mp = await import(MP_URL); }
+  catch { throw { title: "無法載入 MediaPipe", msg: "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。" }; }
+  let fileset;
+  try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); }
+  catch { throw { title: "WASM 載入失敗", msg: "請改用最新版 Chrome 或 Edge。" }; }
+  const opts = (delegate) => ({
+    baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 2,
+    minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5,
+  });
+  try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch {
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+    catch { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 下載模型，請檢查網路。" }; }
+  }
+}
+camBtn.addEventListener("click", async () => {
+  audio();
+  errBox.classList.remove("show");
+  if (app.input === "hand" && landmarker) { startGame(); return; }
+  camBtn.disabled = true; camBtn.textContent = "開啟鏡頭中…";
+  try {
+    if (!video.srcObject) await startCamera();
+    camBtn.textContent = "載入手部模型…（第一次約 10–30 秒）";
+    await loadModel();
+    app.input = "hand"; video.classList.add("on");
+    camBtn.disabled = false; camBtn.textContent = "用鏡頭開始";
+    camBtn.dataset.dwell = "1.0";
+    startGame();
+  } catch (err) {
+    console.error(err);
+    showError(err.title || "發生錯誤", err.msg || String(err));
+  }
+});
+mouseBtn.addEventListener("click", () => {
+  audio();
+  app.input = "mouse"; video.classList.remove("on");
+  if (video.srcObject) { video.srcObject.getTracks().forEach((t) => t.stop()); video.srcObject = null; }
+  camBtn.textContent = "開啟鏡頭開始"; delete camBtn.dataset.dwell;
+  tracks = []; hands = [];
+  startGame();
+});
+</script>
+</body>
+</html>
