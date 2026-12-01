@@ -22,3 +22,21 @@
 - 沒有鏡頭時可以改用滑鼠、鍵盤或觸控玩。
 - 手機要用上面的 https 網址開啟才能使用鏡頭，直接打開下載的 HTML 檔，瀏覽器不會給鏡頭權限。
 - 影像只在本機瀏覽器處理，不會上傳。手勢模型與函式庫從 jsDelivr 與 Google 的公開 CDN 載入，第一次開啟約需 10 到 30 秒。
+
+## 離線版（電腦，不需網路）
+
+```
+python tools/build_offline.py
+```
+
+會產生 `offline/` 資料夾（約 25 MB，不進 git）：所有遊戲的 CDN 網址改指向資料夾內的 `vendor/`，MediaPipe、WASM、手部模型與 three.js 只放一份，全部遊戲共用。缺少的 vendor 檔會用 `npm pack`（驗 sha512）與 curl 自動下載到 `tools/vendor/`。
+
+開啟方式：雙擊 `offline/start_offline.pyw`（不會出現命令視窗），會在本機開伺服器（只綁 127.0.0.1）並打開 `http://localhost:5510/`，遊戲分頁都關掉約 3 分鐘後自動停止。需要 Python 3。整個 `offline/` 資料夾可以複製到其他電腦使用。直接雙擊 HTML 檔無法載入 vendor，要用啟動檔開。
+
+## 單檔版（一個 HTML 檔，雙擊就能玩）
+
+```
+python tools/build_single.py
+```
+
+會產生 `single/手勢遊戲機.html`（約 14 MB，不進 git）。所有遊戲、MediaPipe、WASM、手部模型與 three.js 都包在這一個檔案裡，不需要網路、Python 或伺服器，用 Chrome 或 Edge 雙擊就能玩，也可以直接傳給別人。遊戲之間用網址的 `#` 切換（例如 `#fruit`、`#hand-bow/duel`）。手機打開下載的 HTML 檔時瀏覽器不給鏡頭權限，手機請用上面的線上網址。
