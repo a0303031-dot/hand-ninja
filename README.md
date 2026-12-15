@@ -27,6 +27,15 @@
 - 手機要用上面的 https 網址開啟才能使用鏡頭，直接打開下載的 HTML 檔，瀏覽器不會給鏡頭權限。
 - 影像只在本機瀏覽器處理，不會上傳。手勢模型與函式庫從 jsDelivr 與 Google 的公開 CDN 載入，第一次開啟約需 10 到 30 秒。
 
+## 直接下載（不需網路）
+
+打包好的檔案放在 [Releases](https://github.com/a0303031-dot/hand-ninja/releases/latest)：
+
+- [單檔版 hand-ninja-single.html](https://github.com/a0303031-dot/hand-ninja/releases/latest/download/hand-ninja-single.html)（14.6 MB）：電腦用 Chrome 或 Edge 雙擊就能玩。
+- [離線資料夾版 hand-ninja-offline.zip](https://github.com/a0303031-dot/hand-ninja/releases/latest/download/hand-ninja-offline.zip)（10.7 MB）：解壓縮後雙擊 `start_offline.pyw`，需要 Python 3。
+
+兩種版本的差別與自己打包的方法見下面兩節。
+
 ## 離線版（電腦，不需網路）
 
 ```
