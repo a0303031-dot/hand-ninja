@@ -775,7 +775,25 @@ function audio() {
   if (actx?.state === "suspended" && !game.paused) actx.resume();
   return actx;
 }
-function audioNow() { return actx ? actx.currentTime : performance.now() / 1000; }
+// 遊戲時鐘：平常跟著音訊時鐘走（聲音和方塊才會同步）。
+// 但有些電腦沒有可用的音訊輸出（沒接喇叭或耳機、音效裝置被停用、遠端桌面），AudioContext 顯示 running，
+// currentTime 卻幾乎不動，整個遊戲會停在開始前：沒有倒數、方塊不出現。
+// 所以音訊時鐘超過 AUDIO_STALL 秒沒前進，就改用系統時鐘補上（clk.off 累加），音訊恢復後再接回去，時間不會跳。
+// 遊戲裡的時間一律用 audioNow()；要排程聲音時用 toAudio() 換回 AudioContext 的時間。
+const AUDIO_STALL = 0.15;
+const clk = { a: null, p: 0, adv: 0, off: 0, stalled: false, since: 0 };
+function audioNow() {
+  const p = performance.now() / 1000;
+  if (!actx) return p;
+  const a = actx.currentTime;
+  if (clk.a == null) { clk.a = a; clk.p = clk.adv = p; return a + clk.off; }
+  const dp = Math.max(0, p - clk.p);
+  if (a > clk.a + 1e-6) { clk.adv = p; clk.stalled = false; }
+  else if (p - clk.adv > AUDIO_STALL) { clk.off += dp; if (!clk.stalled) clk.since = p; clk.stalled = true; }
+  clk.a = a; clk.p = p;
+  return a + clk.off;
+}
+const toAudio = (t) => t - clk.off;
 const outLat = () => (actx ? (actx.outputLatency || 0) : 0);
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -900,9 +918,9 @@ function startSong() {
   game.sched = 0;
   if (actx) {
     game.run = actx.createGain(); game.run.connect(musicBus);
-    for (let i = 3; i >= 1; i--) sfx.tick(game.startAt - i);
+    for (let i = 3; i >= 1; i--) sfx.tick(toAudio(game.startAt - i));
     if (song.custom) {
-      game.src = actx.createBufferSource(); game.src.buffer = song.buffer; game.src.connect(game.run); game.src.start(game.startAt);
+      game.src = actx.createBufferSource(); game.src.buffer = song.buffer; game.src.connect(game.run); game.src.start(toAudio(game.startAt));
     }
   }
   for (const t of tracks) t.tap = makeTap();
@@ -926,11 +944,11 @@ function scheduleMusic() {
   const song = game.song;
   if (!actx || !game.run || !song || song.custom) return;
   const { events, spb, def } = song.comp;
-  const now = actx.currentTime, horizon = now + 0.3;
+  const now = audioNow(), horizon = now + 0.3;
   while (game.sched < events.length) {
     const e = events[game.sched], when = game.startAt + e.beat * spb;
     if (when > horizon) break;
-    if (when >= now - 0.03) INST[e.inst](e, Math.max(when, now), game.run, def, spb);
+    if (when >= now - 0.03) INST[e.inst](e, toAudio(Math.max(when, now)), game.run, def, spb);
     game.sched++;
   }
 }
@@ -1380,6 +1398,10 @@ function drawProgress(t) {
   g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(0, 0, W, 4 * S);
   const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, "#00e5ff"); gr.addColorStop(1, "#ff3df2");
   g.fillStyle = gr; g.fillRect(0, 0, W * k, 4 * S);
+  if (clk.stalled && performance.now() / 1000 - clk.since > 1.5 && game.mode === "play" && !game.paused) {
+    g.font = `600 ${12 * S}px ${FONT}`; g.textAlign = "center"; g.fillStyle = "rgba(255,181,71,.85)";
+    g.fillText("沒有偵測到音訊輸出（喇叭或耳機），遊戲照常進行但不會有聲音", W / 2, H - 14 * S);
+  }
   if (game.duo) { g.strokeStyle = "rgba(255,255,255,.12)"; g.setLineDash([8 * S, 10 * S]); g.beginPath(); g.moveTo(W / 2, H * 0.1); g.lineTo(W / 2, H); g.stroke(); g.setLineDash([]); }
 }
 
@@ -1423,7 +1445,7 @@ function calGo() {
 }
 function calTap(perfMs) {
   if (!calib.active) return;
-  const t = audioNow() - Math.max(0, performance.now() - perfMs) / 1000 - calib.start - outLat();
+  const t = actx.currentTime - Math.max(0, performance.now() - perfMs) / 1000 - calib.start - outLat();   // 校正靠聽聲音，直接用音訊時鐘
   const i = Math.round(t / calib.spb);
   $("calPulse").style.transform = "scale(.9)";
   setTimeout(() => ($("calPulse").style.transform = ""), 80);
