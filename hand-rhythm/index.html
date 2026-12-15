@@ -123,7 +123,7 @@
   <div id="status" class="hud" data-s="warn">
     <div class="label">手勢</div>
     <div class="row"><span class="dot"></span><span class="text" id="stText">等待手勢</span></div>
-    <div class="sub" id="stSub">把手移到軌道上方，往下拍一下＝點擊</div>
+    <div class="sub" id="stSub">食指移進軌道的框＝點擊</div>
   </div>
   <div id="pauseBtn" class="hud" title="暫停（Esc）">⏸</div>
 
@@ -133,7 +133,7 @@
       <h1>節拍方塊</h1>
       <p>方塊順著節拍沿著霓虹軌道衝過來，在它碰到判定線的那一刻點下去，讓小方塊跳上去。</p>
       <div class="how">
-        <div><span>✋</span><b>鏡頭</b>：手移到想點的軌道上方，<b>快速往下拍一下</b>（像拍桌子）就是點擊。拍完手抬回來再拍下一下，兩隻手都能用。</div>
+        <div><span>✋</span><b>鏡頭</b>：判定線上每條軌道都有一個框，方塊到線上時，<b>把食指移進那條軌道的框</b>就是點擊。往上移出框再移進來點下一下，也可以直接滑到隔壁的框，兩隻手都能用。下方「觸發手勢」可以改回往下拍或捏合。</div>
         <div><span>⌨️</span><b>鍵盤</b>：單人 D F J K；雙人 P1 A S D F、P2 H J K L（或方向鍵 ← ↓ ↑ →）。觸控螢幕直接點軌道。</div>
         <div><span>🎯</span>判定分「完美／很好／失誤」，連擊 10、30、50 時分數倍率變成 ×2、×3、×4。</div>
         <div><span>👥</span>雙人 PK：P1 在畫面左邊、P2 在右邊，譜面相同，比誰分數高。</div>
@@ -154,7 +154,7 @@
         <label>模式 <select id="modeSel"><option value="solo">單人</option><option value="duo">雙人 PK</option></select></label>
         <label class="duoOpt">每人軌道 <select id="laneSel"><option value="4">4 條</option><option value="2">2 條（手勢推薦）</option></select></label>
         <label>方塊速度 <select id="speedSel"><option value="slow">慢</option><option value="normal">標準</option><option value="fast">快</option><option value="xfast">極快</option></select></label>
-        <label>觸發手勢 <select id="gestSel"><option value="slap">往下拍</option><option value="pinch">捏合</option></select></label>
+        <label>觸發手勢 <select id="gestSel"><option value="box">移入框內</option><option value="slap">往下拍</option><option value="pinch">捏合</option></select></label>
         <label>手勢靈敏度 <select id="pinchSel"><option value="easy">容易觸發</option><option value="normal">標準</option><option value="strict">不易誤觸</option></select></label>
       </div>
       <div class="btns">
@@ -391,6 +391,18 @@ class SlapTap {
     return out;
   }
 }
+
+// ---- 移入框內偵測 ----
+// 每條軌道在判定線上有一個框，食指尖從框外移進框內的那一刻＝點那條軌道。
+// 要先離開框（往上移出，或移到隔壁軌道的框）才能再點一下；從旁邊滑進隔壁的框也算一下。
+// h：框的高度（畫面高的比例，從判定線往上量）；out：要往上離開框頂多遠才算出框（避免在框邊抖動連點）
+const BOX_PRESETS = {
+  easy:   { h: 0.22, out: 0.025 },
+  normal: { h: 0.17, out: 0.04 },
+  strict: { h: 0.13, out: 0.06 },
+};
+const BOX_GAIN_Y = 1.5;   // 手上下移動的放大倍數（以畫面中央為基準），手不必伸到鏡頭最下緣
+const BOX_SIDE_M = 0.12;  // 左右要越過軌道邊界「軌道寬 × 這個比例」才算換到隔壁的框
 
 const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
 function analyzeHand(lm, toScreen) {
@@ -730,8 +742,12 @@ resize();
 // ===== 設定 =====
 const SPEEDS = { slow: 2.0, normal: 1.5, fast: 1.15, xfast: 0.9 };
 const SET_KEY = "handrhythm-settings";
-const settings = { offset: 0, handLag: 60, vol: 0.8, hitSfx: true, speed: "normal", pinch: "normal", mode: "solo", lanes: 4, song: "stroll", gesture: "slap" };
-try { Object.assign(settings, JSON.parse(localStorage.getItem(SET_KEY) || "{}")); } catch {}
+const settings = { offset: 0, handLag: 60, vol: 0.8, hitSfx: true, speed: "normal", pinch: "normal", mode: "solo", lanes: 4, song: "stroll", gesture: "box", gv: 2 };
+try {
+  const saved = JSON.parse(localStorage.getItem(SET_KEY) || "{}");
+  if (saved.gv !== 2) delete saved.gesture;   // 2026-12 觸發方式預設改成「移入框內」，舊設定裡的手勢選擇不沿用
+  Object.assign(settings, saved, { gv: 2 });
+} catch {}
 function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {} }
 
 // ===== 音訊 =====
@@ -983,13 +999,14 @@ async function resumeGame() {
 
 // ===== 判定 =====
 const JUDGE_TEXT = { perfect: ["完美", "#7cff6b"], great: ["很好", "#00e5ff"], miss: ["失誤", "#ff4d6d"] };
-function press(p, lane, t) {
+// soft：移入框內模式用。手從旁邊滑過某個框也會觸發，太早滑過時不吃掉方塊（不算失誤）
+function press(p, lane, t, soft = false) {
   if (game.mode !== "play" || game.paused || lane == null || lane < 0 || lane >= game.lanes) return;
   p.flash[lane] = 1;
   const n = findTarget(p.notes, lane, t, game.scale, p.scan);
   if (!n) return;
   const kind = judgeDelta(t - n.t, game.scale);
-  if (!kind) return;
+  if (!kind || (soft && kind === "miss")) return;
   n.done = true; n.res = kind;
   resolve(p, n, kind, t - n.t);
 }
@@ -1064,7 +1081,37 @@ function makeTap() {
 const tapSample = (h) => (settings.gesture === "pinch" ? h.pinch : { y: h.slapY, size: h.palmPx });
 const tapActive = (tap) => (tap instanceof SlapTap ? tap.state === "down" : tap.state !== "open");
 const mkTrack = () => ({ id: nextTrackId++, fx: new OneEuro(1.5, 0.008), fy: new OneEuro(1.5, 0.008),
-  tap: makeTap(), lane: null, strokeLane: null, u: 0.5, x: 0, y: 0, missT: 0, side: 0, tapFx: 0 });
+  tap: makeTap(), lane: null, strokeLane: null, u: 0.5, x: 0, y: 0, missT: 0, side: 0, tapFx: 0,
+  bfx: new OneEuro(2.5, 0.01), bfy: new OneEuro(2.5, 0.01), box: null, cx: null, cy: null });
+const isBoxMode = () => settings.gesture === "box";
+// 判定框的位置（畫面座標）：每條軌道一格，從判定線往上 h、往下一點點
+function boxGeom(p) {
+  const G = geomOf(p), cfg = BOX_PRESETS[settings.pinch] || BOX_PRESETS.normal;
+  return { G, left: G.cx - G.wB / 2, lw: G.wB / G.n, top: G.jy - cfg.h * H, bot: G.jy + 0.05 * H, out: cfg.out * H };
+}
+// 更新一隻手的游標與進出框狀態；進框時回傳 { lane, at: 進框時刻（performance.now 毫秒）}
+function boxUpdate(t, h, p, nowMs, dt) {
+  const B = boxGeom(p), [x0, x1] = regionOf(p);
+  const fx = t.bfx.filter(h.pts[8].x, dt), fy = t.bfy.filter(h.pts[8].y, dt);   // 8 = 食指尖
+  const u = handU(fx, x0, x1);
+  const cx = B.left + u * B.G.wB, cy = clamp(H / 2 + (fy - H / 2) * BOX_GAIN_Y, 0, H);
+  const laneAt = clamp(Math.floor(u * B.G.n), 0, B.G.n - 1);
+  let hit = null;
+  if (t.cy == null) t.box = cy >= B.top ? laneAt : null;   // 手剛出現就在框裡：先不算，要移出來再進去
+  else if (t.box == null) {
+    if (cy >= B.top) {
+      // 進框時刻：在上一幀與這一幀之間內插到剛好越過框頂的那一刻
+      const k = t.cy < B.top && cy > t.cy ? (B.top - t.cy) / (cy - t.cy) : 1;
+      t.box = laneAt; hit = { lane: laneAt, at: nowMs - (1 - k) * dt * 1000 };
+    }
+  } else if (cy < B.top - B.out) t.box = null;              // 往上離開框
+  else {
+    const ul = u * B.G.n;                                     // 以「軌道寬」為單位的位置
+    if (ul < t.box - BOX_SIDE_M || ul > t.box + 1 + BOX_SIDE_M) { t.box = laneAt; hit = { lane: laneAt, at: nowMs }; }
+  }
+  t.cx = cx; t.cy = cy; t.u = u; t.lane = t.box ?? laneAt;
+  return hit;
+}
 function processHands(res, nowMs) {
   const dt = lastDet ? clamp((nowMs - lastDet) / 1000, 1 / 120, 0.2) : 1 / 30;
   lastDet = nowMs;
@@ -1075,12 +1122,17 @@ function processHands(res, nowMs) {
     const t = h.track, p = game.duo ? players[t.side] : players[0];
     const [x0, x1] = regionOf(p);
     t.x = t.fx.filter(h.palmC.x, dt); t.y = t.fy.filter(h.palmC.y, dt);
-    t.u = handU(t.x, x0, x1);
-    t.lane = laneFromX(t.x, x0, x1, game.lanes, HAND_GAIN, t.lane);
     t.p = p; t.pts = h.pts;
-    const wasActive = tapActive(t.tap);
     const tdt = t.seenAt ? clamp((nowMs - t.seenAt) / 1000, 1 / 120, 0.2) : dt;   // 快拍時手可能有幾幀沒抓到，用這隻手自己的間隔算速度
     t.seenAt = nowMs;
+    if (isBoxMode()) {
+      const hit = boxUpdate(t, h, p, nowMs, tdt);
+      if (hit) { t.tapFx = 1; press(p, hit.lane, songTimeAtPerf(hit.at) - settings.handLag / 1000, true); }
+      continue;
+    }
+    t.u = handU(t.x, x0, x1);
+    t.lane = laneFromX(t.x, x0, x1, game.lanes, HAND_GAIN, t.lane);
+    const wasActive = tapActive(t.tap);
     const tapAt = t.tap.update(tapSample(h), tdt, nowMs / 1000);
     if (!wasActive && tapActive(t.tap)) t.strokeLane = t.lane;   // 記住開始拍時的軌道（往下拍時手可能稍微偏）
     if (tapAt != null) {
@@ -1157,6 +1209,21 @@ function drawHighway(p, t, pulse, dt) {
   g.strokeStyle = "#ffffff"; g.lineWidth = (3 + pulse * 2) * S; g.shadowColor = base; g.shadowBlur = (14 + pulse * 14) * S;
   g.beginPath(); g.moveTo(jl.x, jl.y); g.lineTo(jr.x, jr.y); g.stroke();
   g.shadowBlur = 0;
+  // 移入框內模式：每條軌道一個判定框，有手在框裡就亮起來
+  if (game.input === "hand" && isBoxMode()) {
+    const B = boxGeom(p), pad = B.lw * 0.06;
+    const inBox = new Set(hands.filter((h) => (h.track.p || players[0]) === p && h.track.box != null).map((h) => h.track.box));
+    g.save(); g.lineWidth = 2.5 * S;
+    for (let l = 0; l < n; l++) {
+      const col = game.duo ? p.color : LANE_COLORS[l], on = inBox.has(l);
+      const x = B.left + l * B.lw + pad, w = B.lw - pad * 2, hgt = B.bot - B.top;
+      g.globalAlpha = on ? 0.32 : 0.1; g.fillStyle = col;
+      g.beginPath(); g.roundRect(x, B.top, w, hgt, 10 * S); g.fill();
+      g.globalAlpha = on ? 1 : 0.55; g.strokeStyle = col; g.setLineDash(on ? [] : [10 * S, 8 * S]);
+      g.beginPath(); g.roundRect(x, B.top, w, hgt, 10 * S); g.stroke();
+    }
+    g.restore();
+  }
   // 按鍵提示
   if (game.input === "keys") {
     const labels = game.duo
@@ -1262,9 +1329,21 @@ function drawHands(dt) {
       for (const { start, end } of mp.HandLandmarker.HAND_CONNECTIONS) { g.moveTo(h.pts[start].x, h.pts[start].y); g.lineTo(h.pts[end].x, h.pts[end].y); }
       g.stroke(); g.restore();
     }
+    t.tapFx = Math.max(0, t.tapFx - dt * 4);
+    // 移入框內模式：游標畫在食指對應的位置，進框時實心
+    if (isBoxMode()) {
+      if (t.cx == null) continue;
+      const c = game.duo ? p.color : t.box != null ? LANE_COLORS[t.box] : "#e2e8ff";
+      g.save();
+      g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 3 * S;
+      g.globalAlpha = 0.25; g.beginPath(); g.arc(t.cx, t.cy, (20 + t.tapFx * 12) * S, 0, 6.283); g.fill();
+      g.globalAlpha = 1; g.beginPath(); g.arc(t.cx, t.cy, 11 * S, 0, 6.283);
+      if (t.box != null) g.fill(); else g.stroke();
+      g.restore();
+      continue;
+    }
     // 判定線上的游標
     const q = proj(G, 0, t.u);
-    t.tapFx = Math.max(0, t.tapFx - dt * 4);
     const closed = tapActive(t.tap);
     g.save();
     g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3 * S; g.shadowColor = col; g.shadowBlur = 14 * S;
@@ -1308,7 +1387,8 @@ function drawProgress(t) {
 const ui = { st: $("status"), stText: $("stText"), stSub: $("stSub") };
 let hc = "";
 function setStatus(s, text, sub) { const k = s + text + sub; if (hc !== k) { hc = k; ui.st.dataset.s = s; ui.stText.textContent = text; ui.stSub.textContent = sub; } }
-const gestureTip = () => (settings.gesture === "pinch" ? "拇指和食指捏一下＝點擊" : "往下快速拍一下＝點擊");
+const gestureTip = () => (isBoxMode() ? "食指移進框＝點擊，往上移出框再進來點下一下"
+  : settings.gesture === "pinch" ? "拇指和食指捏一下＝點擊" : "往下快速拍一下＝點擊");
 const SLAP_HINTS = { ok: "✓ 有拍到", slow: "上一下太慢：再快一點往下拍", small: "上一下幅度太小：手往下多拍一點", long: "上一下拖太久：拍下去要停住" };
 function slapHint(ts) {
   const now = performance.now() / 1000;
@@ -1326,7 +1406,7 @@ function updateStatus(dt) {
   }
   noHandT = ts.length ? 0 : noHandT + dt;
   if (!ts.length) setStatus("warn", "看不到手", noHandT > 2 ? "手舉高一點，讓整隻手都在鏡頭裡" : "把手移到軌道上方");
-  else setStatus("ok", `追蹤中：${ts.length} 隻手`, slapHint(ts) || `移動手選軌道，${gestureTip()}`);
+  else setStatus("ok", `追蹤中：${ts.length} 隻手`, isBoxMode() ? gestureTip() : slapHint(ts) || `移動手選軌道，${gestureTip()}`);
 }
 
 // ===== 校正 =====

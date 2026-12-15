@@ -205,10 +205,16 @@ function audio() {
   if (actx && actx.state === "suspended") actx.resume();
   return actx;
 }
+// 雜訊波形依長度快取：切水果時不必每一刀都重新產生幾萬個取樣點
+const noiseBufs = new Map();
 function noise(dur, freq, q, gain, type = "bandpass") {
   const a = audio(); if (!a || muted) return;
-  const len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  let buf = noiseBufs.get(dur);
+  if (!buf) {
+    const len = Math.floor(a.sampleRate * dur), d = (buf = a.createBuffer(1, len, a.sampleRate)).getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    noiseBufs.set(dur, buf);
+  }
   const src = a.createBufferSource(); src.buffer = buf;
   const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = a.createGain(); g.gain.value = gain;
@@ -264,6 +270,8 @@ function sprite(t) {
   sprites.set(t.e, s);
   return s;
 }
+// 開場就把全部水果畫好：彩色 emoji 第一次繪製很慢，留到水果第一次飛出來才畫會卡一下
+for (const t of [...FRUITS, BOMB]) sprite(t);
 
 // ===== 遊戲狀態 =====
 let state = "boot";            // boot | menu | play | over
@@ -566,13 +574,14 @@ function drawHalf(h) {
 function drawBlade(b, now) {
   const pts = b.pts.filter((p) => now - p.t < TRAIL_MS);
   b.pts = pts;
+  // 光暈改用幾層半透明粗線疊出來，不用 shadowBlur：shadowBlur 每一小段線都要做一次模糊，
+  // 揮刀時一秒要做上千次，是切水果時畫面停頓的主因
+  const rgb = b.side === 2 ? "255,61,242" : "0,229,255";
   if (pts.length >= 2) {
     ctx.save();
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    const glow = b.side === 2 ? "#ff3df2" : "#00e5ff";
-    const outer = b.side === 2 ? "rgba(255,61,242,0.35)" : "rgba(0,229,255,0.35)";
-    for (const [w, color, blur] of [[16, outer, 24], [7, "rgba(255,255,255,0.95)", 12]]) {
-      ctx.shadowColor = glow; ctx.shadowBlur = blur; ctx.strokeStyle = color;
+    for (const [w, color] of [[34, `rgba(${rgb},0.10)`], [22, `rgba(${rgb},0.22)`], [13, `rgba(${rgb},0.45)`], [6, "rgba(255,255,255,0.95)"]]) {
+      ctx.strokeStyle = color;
       for (let i = 1; i < pts.length; i++) {
         const k = i / (pts.length - 1);
         ctx.lineWidth = Math.max(1, w * K * k);
@@ -583,8 +592,9 @@ function drawBlade(b, now) {
   }
   if (now - b.seen < 300) {
     ctx.save();
-    ctx.fillStyle = "#fff"; ctx.shadowColor = b.side === 2 ? "#ff3df2" : "#00e5ff"; ctx.shadowBlur = 18;
-    ctx.beginPath(); ctx.arc(b.sx, b.sy, 7 * K, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(${rgb},0.25)`; ctx.beginPath(); ctx.arc(b.sx, b.sy, 16 * K, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(${rgb},0.45)`; ctx.beginPath(); ctx.arc(b.sx, b.sy, 11 * K, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(b.sx, b.sy, 7 * K, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 }

@@ -35,6 +35,7 @@ REWRITES = [
     ("無法從 storage.googleapis.com 取得模型檔，請檢查網路。", "單檔版內嵌的模型無法解開，請改用最新版 Chrome 或 Edge。"),
     ("請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。", "單檔版內嵌的函式庫無法解開，請改用最新版 Chrome 或 Edge。"),
     ("無法從 storage.googleapis.com 下載模型，請檢查網路。", "單檔版內嵌的模型無法解開，請改用最新版 Chrome 或 Edge。"),
+    ("請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net，再重新整理頁面。", "單檔版內嵌的函式庫無法解開，請改用最新版 Chrome 或 Edge。"),
 ]
 # 每頁都加：網址的 #片段 改變（點連結、按上一頁）就重新載入，由載入器換成對應頁面
 HASH_RELOAD = '<script>addEventListener("hashchange",()=>location.reload());</script>\n</body>'

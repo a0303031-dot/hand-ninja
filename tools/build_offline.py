@@ -52,6 +52,7 @@ REWRITES = [
     ("無法從 storage.googleapis.com 取得模型檔，請檢查網路。", "離線資料夾裡找不到模型檔，請重新執行 tools/build_offline.py。"),
     ("請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。", "離線資料夾裡的函式庫不完整，請重新執行 tools/build_offline.py。"),
     ("無法從 storage.googleapis.com 下載模型，請檢查網路。", "離線資料夾裡找不到模型檔，請重新執行 tools/build_offline.py。"),
+    ("請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net，再重新整理頁面。", "離線資料夾裡的函式庫不完整，請重新執行 tools/build_offline.py。"),
 ]
 # 心跳：啟動器沒有視窗可關，頁面每 20 秒通知伺服器還開著，全部分頁關掉後伺服器自己停
 HEARTBEAT = ('<script>/* offline-heartbeat */(()=>{const p=()=>fetch("/__ping",{cache:"no-store"}).catch(()=>{});'

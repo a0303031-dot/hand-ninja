@@ -237,11 +237,15 @@ const AIM_PRESETS = {
 const GUN_ON_T    = 0.06;  // 手槍手勢要連續成立這麼久才算
 const GUN_OFF_T   = 0.18;  // 手槍手勢要消失這麼久才算放下（避免偶發誤判中斷上膛）
 const COCK_MIN_T  = 0.05;  // 上膛後至少維持這麼久才可開槍（避免雜訊一跳一落誤擊發）
+// 扳機門檻會依每隻手實際的拇指動作自動調整：記住拇指「翹最高」與「壓最低」的位置（lo～hi），
+// 上膛門檻＝lo + 範圍 × cockK，開槍門檻＝lo + 範圍 × fireK。cock／fire 是一開始還沒學到時的起始值。
 const SENS = {
-  easy:   { cock: 0.36, fire: 0.28 },
-  normal: { cock: 0.42, fire: 0.25 },
-  strict: { cock: 0.50, fire: 0.21 },
+  easy:   { cock: 0.36, fire: 0.28, cockK: 0.55, fireK: 0.34 },
+  normal: { cock: 0.42, fire: 0.25, cockK: 0.62, fireK: 0.30 },
+  strict: { cock: 0.50, fire: 0.21, cockK: 0.70, fireK: 0.26 },
 };
+const TRIG_MIN_SPAN = 0.25;   // lo～hi 最少保持這麼寬，拇指停著不動時門檻不會越縮越近而誤擊發
+const TRIG_RELAX    = 0.08;   // 每秒往目前拇指位置回收的比例（換人玩或手勢改變時慢慢重新學）
 const TYPES = {
   walker: { hp: 3, speed: 0.065, size: 1.0,  w: 1.0, dmg: 10, score: 100, hue: 95,  light: 38, cloth: "#3a4a5e", eye: "#ff4d4d", step: 5 },
   runner: { hp: 2, speed: 0.13,  size: 0.92, w: 0.9, dmg: 8,  score: 150, hue: 70,  light: 44, cloth: "#5e3a3a", eye: "#ffb547", step: 9 },
@@ -467,16 +471,43 @@ function segDist(p, a, b) {
   return d3(p, { x: a.x + ab.x * t, y: a.y + ab.y * t, z: (a.z || 0) + ab.z * t });
 }
 
-function analyzeHand(lm) {
+// 手指彎曲角度（度）：手腕→指根→各關節，相鄰兩節骨頭的夾角加總。伸直約 0～40°，握拳約 200° 以上
+function bendDeg(w, [a, b, c, d]) {
+  const v = (p, q) => ({ x: w[q].x - w[p].x, y: w[q].y - w[p].y, z: (w[q].z || 0) - (w[p].z || 0) });
+  const ang = (p, q) => {
+    const n = Math.hypot(p.x, p.y, p.z) * Math.hypot(q.x, q.y, q.z) || 1e-9;
+    return Math.acos(clamp((p.x * q.x + p.y * q.y + p.z * q.z) / n, -1, 1)) * 57.2958;
+  };
+  const b0 = v(0, a), b1 = v(a, b), b2 = v(b, c), b3 = v(c, d);
+  return ang(b0, b1) + ang(b1, b2) + ang(b2, b3);
+}
+const FINGER = { idx: [5, 6, 7, 8], mid: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] };
+const CURL_DEG = 110;   // 彎超過這個角度＝握起
+const OPEN_DEG = 65;    // 四指都彎不到這個角度＝張開手掌
+const IDX_MAX  = 120;   // 食指彎超過這個角度就不算手槍（避免握拳也被當成手槍）
+
+// 手勢判斷用 MediaPipe 的「世界座標」（以公尺為單位的 3D 手部模型）。
+// 影像座標在手指向鏡頭時會被透視壓扁：手掌看起來變短，拇指距離比例被放大，壓拇指常常壓不到開槍門檻；
+// 世界座標不受手的角度影響，所以改用它來判斷握拳、張手與扳機，影像座標只拿來算準心位置。
+function analyzeHand(lm, wl) {
   const pts = lm.map(toScreen);
-  const palm = d3(lm[0], lm[9]) || 1e-6;
-  const ext = (tip, pip) => d3(lm[tip], lm[0]) > d3(lm[pip], lm[0]) * 1.1;
-  const idx = ext(8, 6), mid = ext(12, 10), ring = ext(16, 14), pinky = ext(20, 18);
-  const open = idx && mid && ring && pinky;
-  // 手槍：中指、無名指握起（食指指向鏡頭時看起來會變短，所以不強制要求「伸直」）
-  const gun = !open && !mid && !ring;
-  // 扳機：拇指尖到「食指根部那一節（5→6）」的距離；翹起時遠，壓下貼著食指側面時近
-  const thumbR = segDist(lm[4], lm[5], lm[6]) / palm;
+  let open, gun, thumbR;
+  if (wl && wl.length === 21) {
+    const b = {};
+    for (const k in FINGER) b[k] = bendDeg(wl, FINGER[k]);
+    open = b.idx < OPEN_DEG && b.mid < OPEN_DEG && b.ring < OPEN_DEG && b.pinky < OPEN_DEG;
+    gun = !open && b.mid > CURL_DEG && b.ring > CURL_DEG && b.idx < IDX_MAX;
+    thumbR = segDist(wl[4], wl[5], wl[6]) / (d3(wl[0], wl[9]) || 1e-6);
+  } else {
+    // 沒有世界座標時（理論上不會發生）退回影像座標判斷
+    const palm = d3(lm[0], lm[9]) || 1e-6;
+    const ext = (tip, pip) => d3(lm[tip], lm[0]) > d3(lm[pip], lm[0]) * 1.1;
+    const idx = ext(8, 6), mid = ext(12, 10), ring = ext(16, 14), pinky = ext(20, 18);
+    open = idx && mid && ring && pinky;
+    gun = !open && !mid && !ring;
+    thumbR = segDist(lm[4], lm[5], lm[6]) / palm;
+  }
+  // 扳機：拇指尖到「食指根部那一節（5→6）」的距離 ÷ 手掌長；翹起時遠，壓下貼著食指側面時近
   // 瞄準點：食指四個關節加權平均（指尖最抖、壓拇指時也最容易被帶動，所以權重壓低）
   const W4 = [[5, 0.3], [6, 0.3], [7, 0.2], [8, 0.2]];
   const raw = W4.reduce((a, [k, w]) => ({ x: a.x + pts[k].x * w, y: a.y + pts[k].y * w }), { x: 0, y: 0 });
@@ -536,13 +567,31 @@ function matchTracks(hs, dt) {
   tracks = next;
 }
 
+// 依這隻手拇指實際的活動範圍算上膛／開槍門檻（只在比出手槍時學習）
+function trigThresholds(t, dt) {
+  const s = game.sens, r = Math.min(t.thumbR, 1.2);
+  if (t.lo == null) { t.lo = s.fire * 0.8; t.hi = s.cock * 1.25; }
+  // 新的極值很快跟上；沒有新極值時慢慢往目前位置收
+  const fast = Math.min(1, dt * 8), slow = Math.min(1, dt * TRIG_RELAX);
+  t.hi += (r - t.hi) * (r > t.hi ? fast : slow);
+  t.lo += (r - t.lo) * (r < t.lo ? fast : slow);
+  if (t.hi - t.lo < TRIG_MIN_SPAN) {
+    const c = (t.hi + t.lo) / 2;
+    t.lo = c - TRIG_MIN_SPAN / 2; t.hi = c + TRIG_MIN_SPAN / 2;
+  }
+  const span = t.hi - t.lo;
+  // 上膛門檻不超過起始值太多，避免一次偶發的大數值讓之後很難上膛
+  t.cockTh = Math.min(t.lo + span * s.cockK, s.cock + 0.12);
+  t.fireTh = Math.min(t.lo + span * s.fireK, t.cockTh - 0.07);
+}
+
 function updateHands() {
   const res = lastResult;
   if (res === handsCacheRes) return;
   const now = performance.now();
   const dt = handsCacheT ? Math.min(0.2, (now - handsCacheT) / 1000) : 1 / 30;
   handsCacheT = now; handsCacheRes = res;
-  let hs = (res?.landmarks || []).map(analyzeHand);
+  let hs = (res?.landmarks || []).map((lm, i) => analyzeHand(lm, res.worldLandmarks?.[i]));
   hs = hs.filter((h, i) => !hs.some((o, j) => j < i && Math.hypot(o.palmC.x - h.palmC.x, o.palmC.y - h.palmC.y) < 40 * S));
   matchTracks(hs, dt);
   for (const h of hs) {
@@ -569,9 +618,10 @@ function updateHands() {
     if (t.openT >= OPEN_HOLD) startReload(p);
     // 扳機：拇指翹起 → 上膛；壓下 → 開槍（半自動）
     if (t.gunS) {
+      trigThresholds(t, dt);
       if (t.cocked) t.cockT += dt;
-      if (!t.cocked && t.thumbR > game.sens.cock) { t.cocked = true; t.cockT = 0; }
-      else if (t.cocked && t.thumbR < game.sens.fire && t.cockT >= COCK_MIN_T - 1e-6) {
+      if (!t.cocked && t.thumbR > t.cockTh) { t.cocked = true; t.cockT = 0; }
+      else if (t.cocked && t.thumbR < t.fireTh && t.cockT >= COCK_MIN_T - 1e-6) {
         t.cocked = false;
         const past = [...t.hist].reverse().find((p) => now - p.t >= AIM_DELAY * 1000) || t.hist[0];
         shoot({ x: past.x, y: past.y }, h.muzzle, p);
@@ -790,7 +840,7 @@ function drawAimers() {
     g.restore();
     if (p.reloadT > 0) { drawCrosshair(t.aim.x, t.aim.y, "reload", null, p); continue; }
     if (!t.gun) continue;
-    const { cock, fire } = game.sens;
+    const cock = t.cockTh ?? game.sens.cock, fire = t.fireTh ?? game.sens.fire;
     const meter = t.cocked ? clamp((cock - t.thumbR) / (cock - fire), 0, 1) : clamp(t.thumbR / cock, 0, 1);
     drawCrosshair(t.aim.x, t.aim.y, t.cocked ? "cocked" : "idle", meter, p);
   }
