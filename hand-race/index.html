@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>手勢賽車</title>
+<style>
+  :root {
+    --bg: #05060f;
+    --panel: rgba(12, 14, 30, 0.84);
+    --line: rgba(77, 163, 255, 0.28);
+    --cyan: #00e5ff;
+    --mag: #ff3df2;
+    --blue: #4da3ff;
+    --lime: #7cff6b;
+    --amber: #ffb547;
+    --red: #ff4d6d;
+    --text: #e2e8ff;
+    --muted: #8a93b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; color: var(--text); background: var(--bg);
+    font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+  #game, #ui { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #game { z-index: 0; } #ui { z-index: 2; pointer-events: none; }
+
+  /* 鏡頭預覽小窗：看得到自己的手和方向盤 */
+  #cam { position: fixed; z-index: 5; left: 14px; bottom: 14px; width: clamp(130px, 21vw, 270px); display: none;
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+  body.playing.hand #cam { display: block; }
+  body.duo #cam { left: 50%; transform: translateX(-50%); width: clamp(150px, 24vw, 300px); }
+  #cam .view { position: relative; }
+  #video { display: block; width: 100%; transform: scaleX(-1); filter: brightness(.62) saturate(.7); }
+  #camUi { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #camTip { font-size: 12px; font-weight: 600; padding: 5px 8px; text-align: center; line-height: 1.4; min-height: 27px; }
+
+  #pauseBtn { position: fixed; z-index: 10; top: 12px; right: 12px; display: none; font-size: 15px; padding: 6px 12px; border-radius: 10px;
+    background: var(--panel); }
+  body.playing #pauseBtn { display: block; }
+  body.duo #pauseBtn { right: 50%; transform: translateX(50%); }
+  .pad { position: fixed; z-index: 6; bottom: 18px; display: none; gap: 10px; }
+  body.playing.touch .pad { display: flex; }
+  .pad button { width: 74px; height: 74px; padding: 0; border-radius: 50%; font-size: 15px; background: rgba(12,14,30,.6); touch-action: none; }
+  .pad[data-p="0"] { left: 18px; } body.duo .pad[data-p="0"] { left: 12px; }
+  .pad[data-p="1"] { left: calc(50% + 12px); } body:not(.duo) .pad[data-p="1"] { display: none; }
+
+  .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(3,4,12,.62);
+    transition: opacity .3s; overflow-y: auto; padding: 16px 0; touch-action: pan-y; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .card { text-align: center; padding: 22px 26px; width: min(800px, calc(100vw - 32px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(10px); }
+  .card.narrow { width: min(500px, calc(100vw - 32px)); }
+  .card h1 { font-size: 34px; letter-spacing: .16em; margin-bottom: 6px;
+    background: linear-gradient(90deg, var(--cyan), var(--blue), var(--mag)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .home { display: block; width: fit-content; margin-bottom: 8px; font-size: 13px; color: var(--muted); text-decoration: none; }
+  .home:hover { color: var(--text); }
+  .how { text-align: left; margin: 12px auto; font-size: 13.5px; line-height: 1.85; max-width: 700px; }
+  .how span { display: inline-block; min-width: 1.8em; }
+  .how b { color: var(--cyan); }
+  .tracks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+  .trk { text-align: left; font: inherit; letter-spacing: 0; color: var(--text); background: rgba(255,255,255,.03); border: 1px solid var(--line);
+    border-radius: 12px; padding: 8px 12px 10px; box-shadow: none; display: block; }
+  .trk.sel { border-color: var(--c); box-shadow: 0 0 18px -2px var(--c); background: rgba(255,255,255,.06); }
+  .trk canvas { width: 100%; height: 92px; display: block; }
+  .trk .nm { font-size: 16px; font-weight: 800; }
+  .trk .meta { font-size: 12px; color: var(--muted); line-height: 1.6; font-weight: 400; }
+  .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; margin: 8px auto 14px; font-size: 13px; color: var(--muted); }
+  select { font: inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin-left: 4px; }
+  option { background: #0b0f22; }
+  body.trial .aiOpt { display: none; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  button { font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .06em; color: var(--cyan);
+    background: rgba(0,229,255,.06); border: 1px solid var(--cyan); border-radius: 999px; padding: 10px 24px; cursor: pointer;
+    box-shadow: 0 0 16px rgba(0,229,255,.22); transition: background .2s, box-shadow .2s, border-color .2s; }
+  button:hover:not(:disabled) { background: rgba(0,229,255,.16); }
+  button.alt { color: var(--muted); border-color: rgba(138,147,184,.6); box-shadow: none; }
+  button.alt:hover { color: var(--text); background: rgba(138,147,184,.12); }
+  button:disabled { opacity: .5; cursor: wait; }
+  #error { display: none; margin-top: 14px; text-align: left; font-size: 13px; line-height: 1.7;
+    border: 1px solid rgba(255,77,109,.5); background: rgba(255,77,109,.08); color: #ffc2cd; border-radius: 8px; padding: 10px 12px; }
+  #error.show { display: block; }
+  #error strong { color: var(--red); display: block; }
+  .big { font-size: 46px; font-weight: 900; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+  .rec { color: var(--lime); font-weight: 800; font-size: 15px; min-height: 22px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.07); text-align: right; }
+  td:nth-child(-n+2), th:nth-child(-n+2) { text-align: left; }
+  th { color: var(--muted); font-size: 12px; font-weight: 600; }
+  tr.me td { font-weight: 800; background: rgba(0,229,255,.08); }
+  @media (max-width: 620px) {
+    .card { padding: 16px 12px; } .card h1 { font-size: 26px; }
+    .trk { padding: 6px 7px 8px; } .trk canvas { height: 60px; } .trk .nm { font-size: 13px; } .trk .meta { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <canvas id="ui"></canvas>
+  <div id="cam"><div class="view"><video id="video" playsinline muted></video><canvas id="camUi"></canvas></div><div id="camTip">把雙手舉到鏡頭前</div></div>
+  <button id="pauseBtn" class="alt" title="暫停（Esc）">❚❚</button>
+  <div class="pad" data-p="0"><button data-k="brake">煞車</button><button data-k="nitro">氮氣</button></div>
+  <div class="pad" data-p="1"><button data-k="brake">煞車</button><button data-k="nitro">氮氣</button></div>
+
+  <div id="menu" class="overlay">
+    <div class="card">
+      <a class="home" href="../">← 遊戲首頁</a>
+      <h1>手勢賽車</h1>
+      <p>雙手舉到鏡頭前，像握著方向盤一樣開車。油門自動踩，你負責轉彎、煞車和放氮氣。</p>
+      <div class="how">
+        <div><span>🏎️</span><b>轉彎</b>：<b>雙手握拳</b>，像握方向盤一樣左右轉，轉越多彎越大。也可以選單手，握拳左右傾斜手腕。</div>
+        <div><span>✋</span><b>煞車</b>：<b>張開手掌</b>。遇到急彎先煞車再轉。</div>
+        <div><span>🚀</span><b>氮氣</b>：雙手<b>快速往鏡頭推</b>一下，用掉一格氮氣衝刺。</div>
+        <div><span>💨</span><b>甩尾</b>：高速時方向盤打很大會甩尾，甩尾中會慢慢累積氮氣，路上的藍色光球也能補一格。</div>
+        <div><span>⌨️</span><b>鍵盤</b>：P1 用 A／D 轉彎、S 煞車、空白鍵氮氣；P2 用 ←／→、↓、Enter。單人兩組都能用。<b>觸控</b>：按住畫面左右滑。</div>
+      </div>
+      <div id="trackList" class="tracks"></div>
+      <div class="opts">
+        <label>模式 <select id="modeSel"><option value="race">單人競賽</option><option value="trial">計時挑戰</option><option value="duo">雙人 PK</option></select></label>
+        <label class="aiOpt">對手 <select id="aiSel"><option value="easy">簡單</option><option value="normal">普通</option><option value="hard">困難</option></select></label>
+        <label>圈數 <select id="lapSel"><option value="2">2 圈</option><option value="3">3 圈</option><option value="5">5 圈</option></select></label>
+        <label>駕駛輔助 <select id="assistSel"><option value="full">新手（自動減速）</option><option value="half">標準</option><option value="off">關閉</option></select></label>
+        <label>握法 <select id="gripSel"><option value="wheel">雙手方向盤</option><option value="tilt">單手傾斜</option></select></label>
+        <label>轉向靈敏度 <select id="sensSel"><option value="low">穩</option><option value="mid">標準</option><option value="high">靈敏</option></select></label>
+        <label>音樂 <select id="musicSel"><option value="on">開</option><option value="off">關</option></select></label>
+      </div>
+      <div class="btns">
+        <button id="camBtn">✋ 開啟鏡頭開始</button>
+        <button id="keyBtn" class="alt">⌨️ 用鍵盤／觸控玩</button>
+      </div>
+      <div id="error"></div>
+      <p style="margin-top:10px;font-size:12px">最佳成績存在這台電腦的瀏覽器。影像只在本機處理，不會上傳。</p>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="card narrow">
+      <h1>暫停</h1>
+      <p>按 Esc 或「繼續」回到比賽。</p>
+      <div class="btns" style="margin-top:16px">
+        <button id="resumeBtn">繼續</button>
+        <button id="restartBtn" class="alt">重新開始</button>
+        <button id="quitBtn" class="alt">回主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="result" class="overlay hidden">
+    <div class="card narrow">
+      <h1 id="rTitle">完賽</h1>
+      <div id="rBody"></div>
+      <div class="btns">
+        <button id="againBtn">再跑一次</button>
+        <button id="menuBtn" class="alt">回主選單</button>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+// ===== CDN 版本 =====
+const MP_VER    = "1.2.3";
+const THREE_VER = "0.187.0";
+const MP_URL    = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`;
+const MP_WASM   = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+const THREE_URL = `https://cdn.jsdelivr.net/npm/three@${THREE_VER}/build/three.module.js`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+/*CORE-START*/
+// ===== 核心邏輯（不碰 DOM／three.js，Node 測試直接執行這段） =====
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const wrapPi = (a) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
+const mod = (a, n) => ((a % n) + n) % n;
+function mulberry32(a) {
+  return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ---- 賽道：控制點 [x, z, 高度]，公尺。車頭朝 -z 出發 ----
+const TRACKS = [
+  { id: "city", name: "霓虹環線", stars: 1, desc: "路寬彎緩，新手首選", color: "#ff3df2", theme: "city", w: 9.5,
+    pts: [[0, 0, 0], [0, -150, 0], [20, -290, 0], [110, -375, 0], [235, -365, 0], [315, -280, 0], [300, -165, 0], [235, -75, 0],
+      [250, 30, 0], [335, 110, 0], [335, 225, 0], [245, 295, 0], [115, 280, 0], [25, 180, 0]] },
+  { id: "coast", name: "夕照海島", stars: 2, desc: "上下坡加連續彎", color: "#ffb547", theme: "coast", w: 8.5,
+    pts: [[0, 0, 2], [-10, -170, 3], [40, -320, 8], [165, -395, 13], [295, -355, 15], [335, -245, 12], [280, -150, 8], [300, -45, 6],
+      [410, -10, 9], [515, -75, 14], [620, -35, 13], [640, 85, 8], [540, 175, 4], [405, 165, 4], [300, 230, 5], [180, 305, 4], [65, 245, 2], [15, 125, 2]] },
+  { id: "snow", name: "雪峰髮夾", stars: 3, desc: "路窄、髮夾彎，要煞車", color: "#7fd8ff", theme: "snow", w: 7.5,
+    pts: [[0, 0, 0], [0, -190, 5], [35, -320, 12], [135, -365, 18], [205, -290, 21], [180, -180, 24], [225, -95, 27], [310, -120, 30],
+      [335, -230, 34], [385, -340, 37], [490, -355, 35], [545, -260, 30], [490, -160, 24], [480, -55, 19], [560, 35, 15], [545, 145, 11],
+      [435, 175, 9], [330, 110, 10], [225, 95, 8], [150, 180, 5], [70, 215, 2], [10, 130, 0]] },
+];
+const SHOULDER = 3, STEP = 2;
+
+function buildTrack(def) {
+  const P = def.pts, n = P.length, dense = [];
+  const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  for (let i = 0; i < n; i++) {
+    const a = P[mod(i - 1, n)], b = P[i], c = P[(i + 1) % n], d = P[(i + 2) % n];
+    for (let j = 0; j < 60; j++) { const t = j / 60; dense.push([0, 1, 2].map((k) => cr(a[k], b[k], c[k], d[k], t))); }
+  }
+  dense.push(dense[0]);
+  const cum = [0];
+  for (let i = 1; i < dense.length; i++) cum.push(cum[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]));
+  const L = cum[cum.length - 1], N = Math.round(L / STEP), h = L / N;
+  const x = new Float64Array(N + 1), z = new Float64Array(N + 1), y = new Float64Array(N + 1);
+  for (let i = 0, j = 0; i <= N; i++) {
+    const s = Math.min(i * h, L - 1e-9); while (cum[j + 1] < s) j++;
+    const f = (s - cum[j]) / (cum[j + 1] - cum[j]);
+    x[i] = lerp(dense[j][0], dense[j + 1][0], f); z[i] = lerp(dense[j][1], dense[j + 1][1], f); y[i] = lerp(dense[j][2], dense[j + 1][2], f);
+  }
+  x[N] = x[0]; z[N] = z[0]; y[N] = y[0];
+  // 方向角 th：前進方向 = (sin th, -cos th)，往右轉為正
+  const raw = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = mod(i - 1, N), b = (i + 1) % N, t = Math.atan2(x[b] - x[a], -(z[b] - z[a]));
+    raw[i] = i ? raw[i - 1] + wrapPi(t - raw[i - 1]) : t;
+  }
+  const turn = Math.round((raw[N - 1] + wrapPi(raw[0] - raw[N - 1]) - raw[0]) / (Math.PI * 2)) * Math.PI * 2;
+  const at = (i) => raw[mod(i, N)] + Math.floor(i / N) * turn;
+  const th = new Float64Array(N + 1), k = new Float64Array(N + 1);
+  for (let i = 0; i <= N; i++) { let a = 0; for (let j = -4; j <= 4; j++) a += at(i + j); th[i] = a / 9; }
+  for (let i = 0; i < N; i++) k[i] = (th[i + 1] - (i ? th[i - 1] : th[N - 1] - turn)) / (2 * h);
+  k[N] = k[0];
+  const T = { def, L, N, h, w: def.w, wall: def.w + SHOULDER, x, z, y, th, k, turn };
+  T.at = (dist, o = {}) => {
+    const s = mod(dist, L), q = s / h, i = Math.min(N - 1, Math.floor(q)), f = q - i;
+    o.x = lerp(x[i], x[i + 1], f); o.z = lerp(z[i], z[i + 1], f); o.y = lerp(y[i], y[i + 1], f);
+    o.th = lerp(th[i], th[i + 1], f); o.k = lerp(k[i], k[i + 1], f); o.slope = (y[i + 1] - y[i]) / h;
+    return o;
+  };
+  T.kAt = (dist) => { const q = mod(dist, L) / h, i = Math.min(N - 1, Math.floor(q)); return lerp(k[i], k[i + 1], q - i); };
+  // 前方 a～b 公尺內最急的彎（帶正負號）
+  T.maxK = (dist, a, b) => { let m = 0; for (let d = a; d <= b; d += 4) { const v = T.kAt(dist + d); if (Math.abs(v) > Math.abs(m)) m = v; } return m; };
+  // 氮氣光球：避開起點，左中右輪流
+  T.orbs = [];
+  const cnt = Math.round(L / 230);
+  for (let i = 0; i < cnt; i++) T.orbs.push({ s: (i + 0.7) * L / cnt, d: [-0.5, 0.45, 0, 0.55, -0.4][i % 5] * def.w, off: 0 });
+  return T;
+}
+
+// ---- 車輛物理（賽道座標：dist 沿賽道、d 左右偏移、phi 相對賽道的車頭角度） ----
+const VMAX = 62, VNITRO = 80, ALAT = 26, YAW_MAX = 1.5, CAR_L = 4.5, CAR_W = 2.1;
+const ASSISTS = {
+  full: { ff: 1, center: 1.7, lane: 0.02, brake: true },    // 自動跟著彎道、慢慢帶回路中間、急彎自動減速
+  half: { ff: 0.5, center: 0.9, lane: 0, brake: false },
+  off:  { ff: 0, center: 0.25, lane: 0, brake: false },
+};
+function newCar(o = {}) {
+  return Object.assign({ dist: 0, d: 0, v: 0, phi: 0, steer: 0, drift: 0, nitro: 1 / 3, boostT: 0, off: false, brake: false,
+    hit: 0, finish: null, lapStart: 0, lap: 1, laps: [], top: 0, ai: null }, o);
+}
+const cornerSpeed = (k, a = ALAT) => Math.sqrt(a / Math.max(Math.abs(k), 1e-5));
+function integrate(c, T, omega, acc, dt) {
+  c.v = Math.max(0, c.v + acc * dt);
+  const k = T.kAt(c.dist), ds = c.v * Math.cos(c.phi) / Math.max(0.35, 1 - c.d * k) * dt;
+  c.dist += ds;
+  c.d += c.v * Math.sin(c.phi) * dt;
+  c.phi = clamp(c.phi + omega * dt - k * ds, -1.1, 1.1);
+  c.off = Math.abs(c.d) > T.w;
+  if (c.off && c.v > 24) c.v = Math.max(24, c.v - 13 * dt);
+  const lim = T.wall - CAR_W / 2;
+  if (Math.abs(c.d) > lim) {
+    const side = Math.sign(c.d); c.d = side * lim;
+    if (c.phi * side > 0) {
+      const impact = Math.sin(Math.abs(c.phi)) * c.v;
+      c.v -= impact * 0.8; c.phi *= -0.2;
+      if (impact > 2.5) { c.hit = Math.min(1, impact / 18); c.drift = 0; }
+    }
+    c.v = Math.max(Math.min(c.v, 12), c.v - 16 * dt);
+  }
+  if (c.v > c.top) c.top = c.v;
+}
+// inp: { steer: -1～1, gas, brake, nitro }
+function stepCar(c, inp, T, dt, as) {
+  c.steer += (clamp(inp.steer, -1, 1) - c.steer) * Math.min(1, dt * 14);
+  const u = c.steer, v = c.v;
+  if (!c.drift && Math.abs(u) > 0.74 && v > 30 && !inp.brake) c.drift = Math.sign(u);
+  if (c.drift && (u * c.drift < 0.35 || v < 20)) c.drift = 0;
+  const lim = Math.min(YAW_MAX * Math.min(1, v / 8), ALAT / Math.max(v, 1));
+  let om = u * lim * (c.drift ? 1.28 : 1) + as.ff * T.kAt(c.dist) * v - (c.phi + c.d * as.lane) * as.center * (1 - Math.abs(u)) * Math.min(1, v / 10);
+  const grip = lim * (c.drift ? 1.2 : 1);      // 抓地力上限：速度太快時方向盤打到底也轉不過去，會往外滑
+  om = clamp(om, -grip, grip);
+  if (inp.nitro && c.boostT < 0.25 && c.nitro >= 1 / 3 - 1e-6 && v > 5) { c.nitro = Math.max(0, c.nitro - 1 / 3); c.boostT = 1.8; c.nitroFx = true; }
+  c.boostT = Math.max(0, c.boostT - dt);
+  let brake = inp.brake ? 1 : 0;
+  if (as.brake && !brake) {   // 新手輔助：依前方最急的彎決定安全車速
+    for (let d = 0; d <= 70; d += 10) {
+      const vs = cornerSpeed(T.kAt(c.dist + d), ALAT * 0.86);
+      if (v > Math.sqrt(vs * vs + 2 * 24 * d)) { brake = 0.8; break; }
+    }
+  }
+  c.brake = brake > 0;
+  const vm = c.boostT > 0 ? VNITRO : VMAX;
+  let acc;
+  if (brake) acc = -34 * brake;
+  else if (!inp.gas) acc = -(1.5 + v * 0.14);
+  else if (v > vm) acc = -9;
+  else acc = (c.boostT > 0 ? 34 : 17) * (1 - Math.pow(v / vm, 2)) + 0.6;
+  if (c.drift) { acc -= 3.2; c.nitro = Math.min(1, c.nitro + dt * 0.22); }
+  integrate(c, T, om, acc, dt);
+}
+
+// ---- 電腦車手 ----
+const AI_LEVEL = { easy: { v: 0.8, a: 0.72, band: 0.05 }, normal: { v: 0.89, a: 0.86, band: 0.06 }, hard: { v: 0.97, a: 1.02, band: 0.05 } };
+const AI_NAMES = ["閃電", "黑曜", "烈火", "疾風", "幻影"];
+function stepAI(c, cars, T, dt, lead) {
+  const a = c.ai, v = c.v;
+  a.t += dt;
+  const k1 = T.maxK(c.dist, 10, 50);
+  let dT = clamp(k1 * 330, -0.55, 0.55) * T.w + Math.sin(a.t * a.freq + a.phase) * 1.6 + a.lane;   // 往彎道內側靠
+  for (const o of cars) {
+    if (o === c) continue;
+    let gap = mod(o.dist - c.dist + T.L / 2, T.L) - T.L / 2;
+    if (gap > 0 && gap < 6 + v * 0.35 && Math.abs(o.d - c.d) < 2.9 && o.v < v + 4) dT = o.d + (o.d > 0 ? -3.6 : 3.6);
+  }
+  dT = clamp(dT, -T.w + 1.6, T.w - 1.6);
+  const band = lead == null ? 1 : 1 + clamp((lead - c.dist) / 260, -1, 1) * a.lv.band;
+  let vt = VMAX * a.lv.v * a.skill * band;
+  for (let d = 0; d <= 90; d += 6) vt = Math.min(vt, Math.sqrt(cornerSpeed(T.kAt(c.dist + d), ALAT * a.lv.a * a.skill * band) ** 2 + 2 * 22 * d));
+  const phiT = clamp((dT - c.d) * 0.07, -0.22, 0.22);
+  const lim = Math.min(YAW_MAX * Math.min(1, v / 8), ALAT * 1.25 / Math.max(v, 1));
+  const om = clamp(T.kAt(c.dist) * v + (phiT - c.phi) * 3.2, -lim, lim);
+  c.steer = clamp(om / lim, -1, 1); c.brake = v > vt + 2; c.boostT = 0;
+  integrate(c, T, om, v > vt ? -Math.min(28, (v - vt) * 6) : Math.min(16 * (1 - (v / (VMAX * 1.12)) ** 2), (vt - v) * 4), dt);
+}
+function makeAI(i, level, rng) {
+  return { lv: AI_LEVEL[level], t: 0, freq: 0.25 + rng() * 0.3, phase: rng() * 6.28, lane: (rng() - 0.5) * 4, skill: 1.03 - i * 0.022, name: AI_NAMES[i] };
+}
+function collide(cars, T) {
+  for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+    const a = cars[i], b = cars[j];
+    const ds = mod(a.dist - b.dist + T.L / 2, T.L) - T.L / 2, dd = a.d - b.d;
+    const pl = CAR_L - Math.abs(ds), pd = CAR_W - Math.abs(dd);
+    if (pl <= 0 || pd <= 0) continue;
+    if (pd < pl * 0.55) {
+      const s = Math.sign(dd) || 1; a.d += s * pd / 2; b.d -= s * pd / 2;
+      a.phi += s * 0.015; b.phi -= s * 0.015;
+      a.hit = Math.max(a.hit, 0.15); b.hit = Math.max(b.hit, 0.15);
+    } else {
+      const [r, f] = ds < 0 ? [a, b] : [b, a], dv = r.v - f.v;
+      r.dist -= pl / 2; f.dist += pl / 2;
+      if (dv > 0) { r.v = f.v + dv * 0.15; f.v += dv * 0.5; const h = clamp(dv / 20, 0.1, 0.8); r.hit = Math.max(r.hit, h); f.hit = Math.max(f.hit, h); }
+    }
+  }
+}
+const rankCars = (cars) => [...cars].sort((a, b) => (a.finish != null && b.finish != null ? a.finish - b.finish : a.finish != null ? -1 : b.finish != null ? 1 : b.dist - a.dist));
+// 推進一輛車後檢查有沒有過線（內插出準確時間）
+function checkLap(c, prevDist, T, time, dt, laps) {
+  if (c.finish != null) return null;
+  const line = c.lap * T.L;
+  if (prevDist < line && c.dist >= line) {
+    const t = time - dt * (c.dist - line) / Math.max(1e-6, c.dist - prevDist);
+    c.laps.push(t - c.lapStart); c.lapStart = t; c.lap++;
+    if (c.lap > laps) { c.lap = laps; c.finish = t; return "finish"; }
+    return "lap";
+  }
+  return null;
+}
+
+// ---- 手勢 ----
+class OneEuro {
+  constructor(min = 1.5, beta = 0.01, d = 1) { this.min = min; this.beta = beta; this.dCut = d; this.x = null; this.dx = 0; }
+  static alpha(c, dt) { const r = 2 * Math.PI * c * dt; return r / (r + 1); }
+  f(x, dt) {
+    if (this.x == null || dt <= 0) { this.x = x; return x; }
+    const dx = (x - this.x) / dt; this.dx += OneEuro.alpha(this.dCut, dt) * (dx - this.dx);
+    this.x += OneEuro.alpha(this.min + this.beta * Math.abs(this.dx), dt) * (x - this.x); return this.x;
+  }
+  reset() { this.x = null; this.dx = 0; }
+}
+// 一根手指的彎曲角度（度）：手腕到指尖相鄰骨節夾角總和，用 3D 座標算，手怎麼轉都不變
+function bendDeg(w, ids) {
+  const p = [0, ...ids].map((i) => w[i]); let sum = 0;
+  for (let i = 1; i < p.length - 1; i++) {
+    const a = [p[i].x - p[i - 1].x, p[i].y - p[i - 1].y, p[i].z - p[i - 1].z], b = [p[i + 1].x - p[i].x, p[i + 1].y - p[i].y, p[i + 1].z - p[i].z];
+    const c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b) || 1);
+    sum += Math.acos(clamp(c, -1, 1)) * 180 / Math.PI;
+  }
+  return sum;
+}
+const FINGERS = [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+// lm：影像座標 0～1（未鏡像）、wl：世界座標（公尺）。回傳鏡像後的位置，單位＝畫面高度
+function handFeat(lm, wl, aspect) {
+  const X = (p) => (1 - p.x) * aspect, w = wl || lm.map((p) => ({ x: p.x * aspect, y: p.y, z: (p.z || 0) * aspect }));
+  const palm = [0, 5, 9, 13, 17];
+  const x = palm.reduce((a, i) => a + X(lm[i]), 0) / 5, y = palm.reduce((a, i) => a + lm[i].y, 0) / 5;
+  const spread = (ps, fx) => { const mx = ps.reduce((a, p) => a + fx(p), 0) / ps.length, my = ps.reduce((a, p) => a + p.y, 0) / ps.length;
+    return Math.sqrt(ps.reduce((a, p) => a + (fx(p) - mx) ** 2 + (p.y - my) ** 2, 0)); };
+  // 影像大小除以同一姿勢的實際大小＝離鏡頭的遠近，不受握拳或手轉向影響
+  const scale = wl ? spread(lm, X) / (spread(wl, (p) => p.x) || 1e-6) : Math.hypot(X(lm[9]) - X(lm[0]), lm[9].y - lm[0].y) * 10;
+  const bend = FINGERS.reduce((a, f) => a + bendDeg(w, f), 0) / 4;
+  const roll = Math.atan2(X(lm[9]) - X(lm[0]), -(lm[9].y - lm[0].y));
+  return { x, y, scale, bend, roll };
+}
+const LOCK = { wheel: { low: 72, mid: 55, high: 40 }, tilt: { low: 55, mid: 42, high: 30 } };   // 打到底要轉幾度
+const OPEN_BEND = 62, FIST_BEND = 92, PUSH_ON = 1.17, PUSH_OFF = 1.07;
+function steerCurve(deg, lock) { const a = Math.abs(deg), x = clamp((a - 3) / (lock - 3), 0, 1); return Math.sign(deg) * Math.pow(x, 1.15); }
+class WheelCtl {
+  constructor() { this.reset(); }
+  reset() {
+    this.L = this.R = null; this.f = new OneEuro(2.2, 0.03); this.ang = 0; this.steer = 0; this.lost = 9; this.lostPair = 9;
+    this.open = false; this.openT = 0; this.gas = false; this.brake = false; this.base = null; this.armed = true; this.cool = 0; this.nitro = false; this.ratio = 1; this.seen = 0; this.flip = 0;
+  }
+  // hs：這位玩家的手 [handFeat]；回傳自己。nitro 是一次性事件，由遊戲端讀走後清掉
+  update(hs, dt, grip = "wheel", sens = "mid") {
+    this.cool = Math.max(0, this.cool - dt);
+    const need = grip === "wheel" ? 2 : 1;
+    hs = [...hs].sort((a, b) => b.scale - a.scale).slice(0, need);
+    const ok = hs.length === need;
+    this.seen = ok ? this.seen + dt : 0;
+    let raw = null;
+    if (grip === "wheel" && ok) {
+      let [a, b] = hs;
+      const d2 = (p, q) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2;
+      if (this.L && this.lostPair < 0.6) { if (d2(a, this.L) + d2(b, this.R) > d2(b, this.L) + d2(a, this.R)) [a, b] = [b, a]; }
+      else { if (a.x > b.x) [a, b] = [b, a]; this.f.reset(); this.ang = 0; }
+      this.L = { x: a.x, y: a.y }; this.R = { x: b.x, y: b.y }; this.lostPair = 0;
+      if (Math.sqrt(d2(a, b)) > 0.1) {
+        let g = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+        g = this.ang + ((g - this.ang + 540) % 360 + 360) % 360 - 180;    // 接續上一格的角度，轉超過 90 度也不會跳
+        raw = clamp(g, -170, 170);
+        this.flip = Math.abs(g) > 125 ? this.flip + dt : 0;                 // 左右手認反了：重新用左右位置判斷
+        if (this.flip > 0.35) { this.lostPair = 9; this.flip = 0; raw = null; }
+      }
+    } else if (grip === "tilt" && ok) { raw = wrapPi(hs[0].roll) * 180 / Math.PI; this.lostPair = 0; }
+    else this.lostPair += dt;
+    const lock = LOCK[grip][sens];
+    if (raw != null) { this.ang = this.f.f(raw, dt); this.steer = steerCurve(this.ang, lock); }
+    else if (this.lostPair > 0.35) { this.steer *= Math.max(0, 1 - dt * 5); }   // 短暫抓不到手時保持原本的方向
+
+    if (hs.length) {
+      this.lost = 0;
+      // 張開手掌＝煞車（看得到的手都要張開），兩個門檻之間維持原狀
+      const mx = Math.max(...hs.map((h) => h.bend)), mn = Math.min(...hs.map((h) => h.bend));
+      if (!this.open && mx < OPEN_BEND) { this.openT += dt; if (this.openT > 0.07) this.open = true; }
+      else if (this.open && mn > FIST_BEND) { this.openT += dt; if (this.openT > 0.05) this.open = false; }
+      else this.openT = 0;
+    } else { this.lost += dt; this.openT = 0; }
+    this.brake = this.open && this.lost < 0.4;
+    this.gas = !this.open && this.lost < 0.5;
+
+    // 往鏡頭推：遠近比例比平常大 17% 以上，兩手都要有變大
+    if (ok) {
+      const s = hs.reduce((a, h) => a + h.scale, 0) / hs.length;
+      if (this.base == null) this.base = s;
+      this.ratio = s / this.base;
+      const minR = Math.min(...hs.map((h) => h.scale)) / this.base;
+      if (this.armed && this.cool <= 0 && this.seen > 0.4 && this.ratio > PUSH_ON && (need === 1 || minR > 1.04)) { this.nitro = true; this.armed = false; this.cool = 0.9; }
+      if (this.ratio < PUSH_OFF) this.armed = true;
+      // 基準值慢慢跟上目前的位置：往後退跟得快，往前推跟得慢
+      this.base += (s - this.base) * Math.min(1, dt * (s < this.base ? 2.5 : 0.45));
+    } else if (this.lostPair > 1) { this.base = null; this.armed = true; }
+    return this;
+  }
+}
+// 把偵測到的手分給玩家：雙人時看手在畫面左半還是右半，靠近中線時沿用上一次的歸屬
+class HandSplitter {
+  constructor() { this.prev = []; }
+  split(hs, duo, aspect) {
+    const out = [[], []], next = [];
+    for (const h of hs) {
+      let p = 0;
+      if (duo) {
+        const u = h.x / aspect; p = u < 0.5 ? 0 : 1;
+        let best = null, bd = 0.2;
+        for (const q of this.prev) { const d = Math.hypot(q.x - h.x, q.y - h.y); if (d < bd) { bd = d; best = q; } }
+        if (best && Math.abs(u - 0.5) < 0.1) p = best.p;
+      }
+      out[p].push(h); next.push({ x: h.x, y: h.y, p });
+    }
+    this.prev = next; return out;
+  }
+}
+const fmtTime = (t) => { if (t == null || !isFinite(t)) return "--:--.--"; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, "0")}`; };
+/*CORE-END*/
+
+// ===== DOM =====
+const $ = (id) => document.getElementById(id);
+const video = $("video"), cv = $("game"), ui = $("ui"), g = ui.getContext("2d"), camUi = $("camUi"), cg = camUi.getContext("2d");
+const errBox = $("error"), camBtn = $("camBtn"), keyBtn = $("keyBtn");
+const FONT = '"Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif';
+function showError(title, msg) { errBox.innerHTML = ""; const s = document.createElement("strong"); s.textContent = title; errBox.append(s, document.createTextNode(msg)); errBox.classList.add("show"); }
+
+let THREE = null;
+try { THREE = await import(THREE_URL); }
+catch (e) { console.error(e); showError("無法載入 3D 函式庫", "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net，再重新整理頁面。"); camBtn.disabled = keyBtn.disabled = true; }
+
+// ===== 設定與紀錄 =====
+const STORE_KEY = "hand-race-v1";
+const store = Object.assign({ set: {}, best: {}, ghost: {} }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })());
+const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch {} };
+const settings = Object.assign({ track: 0, mode: "race", ai: "easy", laps: "3", assist: "half", grip: "wheel", sens: "mid", music: "on" }, store.set);
+if (!TRACKS[settings.track]) settings.track = 0;
+const SEL = { mode: "modeSel", ai: "aiSel", laps: "lapSel", assist: "assistSel", grip: "gripSel", sens: "sensSel", music: "musicSel" };
+for (const [k, id] of Object.entries(SEL)) {
+  $(id).value = settings[k]; if (!$(id).value) { $(id).selectedIndex = 0; settings[k] = $(id).value; }
+  $(id).addEventListener("change", () => { settings[k] = $(id).value; store.set = settings; save(); if (k === "mode" || k === "laps") renderTracks(); });
+}
+const bestKey = () => `${TRACKS[settings.track].id}-${settings.laps}`;
+
+// ===== 狀態 =====
+const P_COLORS = ["#00e5ff", "#ff3df2"], AI_COLORS = ["#ffd23f", "#7cff6b", "#ff6b3d", "#b9c4ff", "#b47cff"];
+const game = { mode: "menu", paused: false, input: "keys", duo: false, trial: false, laps: 3, time: 0, cd: 0, cars: [], endT: 0, ghost: null, rec: [], recT: 0, clock: 0 };
+const players = [0, 1].map((i) => ({ i, name: `P${i + 1}`, color: P_COLORS[i], ctl: new WheelCtl(), car: null, keys: { l: 0, r: 0, b: 0 }, keySteer: 0, nitroKey: false,
+  touch: null, padBrake: false, rect: { x: 0, y: 0, w: 1, h: 1 }, cam: null, camTh: null, fov: 62, shake: 0, msg: null }));
+const activePlayers = () => (game.duo ? players : players.slice(0, 1));
+const splitter = new HandSplitter();
+let T = null;                       // 目前的賽道
+const trackCache = {};
+const getTrack = (i) => (trackCache[i] ??= buildTrack(TRACKS[i]));
+
+// ===== 音效 =====
+let actx = null, master = null, musicBus = null, noiseBuf = null;
+const engines = [];
+function audio() {
+  try {
+    if (!actx) {
+      actx = new AudioContext(); master = actx.createGain(); master.gain.value = 0.8;
+      const comp = actx.createDynamicsCompressor(); master.connect(comp).connect(actx.destination);
+      musicBus = actx.createGain(); musicBus.gain.value = 0.32; musicBus.connect(master);
+      noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (actx.state === "suspended") actx.resume();
+  } catch { actx = null; }
+}
+function tone(freq, dur, type = "square", vol = 0.12, when = 0, bus = master, to = null) {
+  if (!actx) return; const t = actx.currentTime + when, o = actx.createOscillator(), a = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(a).connect(bus); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, freq, vol, type = "bandpass", when = 0, bus = master) {
+  if (!actx) return; const t = actx.currentTime + when, s = actx.createBufferSource(), f = actx.createBiquadFilter(), a = actx.createGain();
+  s.buffer = noiseBuf; s.loop = true; f.type = type; f.frequency.value = freq; a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(a).connect(bus); s.start(t); s.stop(t + dur);
+}
+const sfx = {
+  cd: () => tone(440, 0.22, "square", 0.14), go: () => tone(880, 0.6, "square", 0.16),
+  nitro: () => { noise(1.4, 1400, 0.35); tone(120, 0.9, "sawtooth", 0.14, 0, master, 420); },
+  hit: (k) => { noise(0.22, 260, 0.25 + k * 0.5, "lowpass"); tone(90, 0.16, "triangle", 0.15 + k * 0.25, 0, master, 45); },
+  orb: () => { tone(988, 0.08, "triangle", 0.16); tone(1480, 0.16, "triangle", 0.16, 0.07); },
+  lap: () => { [660, 880, 1320].forEach((f, i) => tone(f, 0.14, "triangle", 0.16, i * 0.08)); },
+  finish: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.26, "triangle", 0.18, i * 0.11)); },
+};
+function engineFor(i) {
+  if (!actx || engines[i]) return engines[i];
+  const o1 = actx.createOscillator(), o2 = actx.createOscillator(), f = actx.createBiquadFilter(), a = actx.createGain(), pan = actx.createStereoPanner();
+  const sk = actx.createBufferSource(), skF = actx.createBiquadFilter(), skA = actx.createGain();
+  o1.type = "sawtooth"; o2.type = "square"; f.type = "lowpass"; f.frequency.value = 500; a.gain.value = 0;
+  sk.buffer = noiseBuf; sk.loop = true; skF.type = "bandpass"; skF.frequency.value = 1900; skF.Q.value = 3; skA.gain.value = 0;
+  o1.connect(f); o2.connect(f); f.connect(a).connect(pan); sk.connect(skF).connect(skA).connect(pan); pan.connect(master);
+  o1.start(); o2.start(); sk.start();
+  return (engines[i] = { o1, o2, f, a, pan, skA });
+}
+function updateEngines() {
+  if (!actx) return;
+  const on = (game.mode === "race" || game.mode === "grid") && !game.paused, t = actx.currentTime;
+  for (const P of players) {
+    const act = on && P.car && activePlayers().includes(P), e = act ? engineFor(P.i) : engines[P.i];
+    if (!e) continue;
+    if (!act) { e.a.gain.setTargetAtTime(0, t, 0.08); e.skA.gain.setTargetAtTime(0, t, 0.05); continue; }
+    const v = P.car.v, gears = [0, 14, 26, 38, 50, 90]; let q = 0; while (q < 4 && v > gears[q + 1]) q++;
+    const rpm = 0.35 + 0.65 * clamp((v - gears[q] * 0.72) / (gears[q + 1] - gears[q] * 0.72), 0, 1), hz = 45 + rpm * 105 + q * 7;
+    e.o1.frequency.setTargetAtTime(hz, t, 0.04); e.o2.frequency.setTargetAtTime(hz * 0.502, t, 0.04);
+    e.f.frequency.setTargetAtTime(350 + rpm * 1100 + (P.car.boostT > 0 ? 900 : 0), t, 0.05);
+    e.a.gain.setTargetAtTime(0.055 + rpm * 0.035, t, 0.06);
+    e.skA.gain.setTargetAtTime(P.car.drift ? 0.09 : P.car.off && v > 5 ? 0.05 : 0, t, 0.05);
+    e.pan.pan.value = game.duo ? (P.i ? 0.6 : -0.6) : 0;
+  }
+}
+// 背景音樂：即時合成的 16 步循環
+const music = { next: 0, step: 0 };
+function updateMusic() {
+  if (!actx || actx.state !== "running") return;
+  const on = settings.music === "on" && game.mode === "race" && !game.paused, now = actx.currentTime, dur = 60 / 132 / 4;
+  if (!on) { music.next = 0; return; }
+  if (music.next < now) music.next = now + 0.05;
+  const CH = [[45, 57, 60, 64], [41, 53, 57, 60], [48, 55, 60, 64], [43, 55, 59, 62]], hz = (m) => 440 * 2 ** ((m - 69) / 12);
+  while (music.next < now + 0.12) {
+    const s = music.step % 16, c = CH[Math.floor(music.step / 16) % 4], w = music.next - now;
+    if (s % 4 === 0) tone(130, 0.16, "sine", 0.8, w, musicBus, 42);
+    if (s % 8 === 4) noise(0.14, 1800, 0.35, "highpass", w, musicBus);
+    if (s % 2 === 0) { noise(0.03, 7000, 0.16, "highpass", w, musicBus); tone(hz(c[0] - (s % 4 ? 0 : 12) + 12), 0.13, "sawtooth", 0.2, w, musicBus); }
+    tone(hz(c[1 + [0, 1, 2, 1, 2, 0, 1, 2][s % 8]] + 12 + (s > 11 ? 12 : 0)), 0.11, "square", 0.075, w, musicBus);
+    music.step++; music.next += dur;
+  }
+}
+
+// ===== 3D 場景 =====
+let renderer = null, scene = null, carMeshes = [], orbMeshes = [], fx = null, sky = null, ghostMesh = null, W = 1, H = 1, DPR = 1, quality = 1;
+if (THREE) {
+  try { renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: "high-performance" }); renderer.setScissorTest(true); }
+  catch (e) { console.error(e); showError("無法啟動 3D 繪圖", "瀏覽器的 WebGL 沒有開啟，請改用最新版 Chrome 或 Edge，並開啟硬體加速。"); camBtn.disabled = keyBtn.disabled = true; }
+}
+for (const P of players) if (THREE) P.cam = new THREE.PerspectiveCamera(62, 1, 0.3, 2400);
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+  ui.width = W * DPR; ui.height = H * DPR;
+  if (renderer) { renderer.setPixelRatio(Math.min(DPR, 1.5) * quality); renderer.setSize(W, H, false); }
+  layoutViews();
+}
+function layoutViews() {
+  players[0].rect = game.duo ? { x: 0, y: 0, w: W / 2, h: H } : { x: 0, y: 0, w: W, h: H };
+  players[1].rect = { x: W / 2, y: 0, w: W / 2, h: H };
+}
+addEventListener("resize", resize);
+
+const THEMES = {
+  city:  { top: "#060318", mid: "#1d0b45", hor: "#ff3d9a", fog: "#2a0f4a", ground: "#0b0a1c", wall: ["#00e5ff", "#ff3df2"], road: "#23233a", hemi: ["#8a7bff", "#1a1030", 1.5], sun: ["#ff9ae0", 1.1], fogR: [70, 560] },
+  coast: { top: "#28356e", mid: "#d2618a", hor: "#ffc27a", fog: "#e2936f", ground: "#6f8a4a", wall: ["#ffffff", "#ff7a3d"], road: "#3c3a44", hemi: ["#ffd9b8", "#5a4a3a", 1.7], sun: ["#ffb066", 2.2], fogR: [120, 900] },
+  snow:  { top: "#04102c", mid: "#123a6b", hor: "#8fd0f0", fog: "#6fa8cc", ground: "#e8f2fb", wall: ["#7fd8ff", "#ffffff"], road: "#38424f", hemi: ["#cfe8ff", "#5f7890", 1.5], sun: ["#ffffff", 1.4], fogR: [70, 620] },
+};
+const tex = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+// 收集四邊形，最後合成一個 mesh（少很多 draw call）
+class Quads {
+  constructor() { this.p = []; this.c = []; this.u = []; this.i = []; }
+  quad(a, b, c, d, col, uv = [0, 0, 1, 0, 1, 1, 0, 1]) {
+    const n = this.p.length / 3; this.p.push(...a, ...b, ...c, ...d); for (let k = 0; k < 4; k++) this.c.push(col.r, col.g, col.b); this.u.push(...uv); this.i.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  // 軸對齊方塊（可繞 Y 轉），不含底面
+  box(x, y, z, w, h, d, rot, col, uvS = 0) {
+    const c = Math.cos(rot), s = Math.sin(rot), v = (lx, ly, lz) => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c], a = w / 2, b = d / 2;
+    const uv = (l) => (uvS ? [0, 0, l / uvS, 0, l / uvS, h / uvS, 0, h / uvS] : undefined);
+    this.quad(v(-a, 0, b), v(a, 0, b), v(a, h, b), v(-a, h, b), col, uv(w)); this.quad(v(a, 0, -b), v(-a, 0, -b), v(-a, h, -b), v(a, h, -b), col, uv(w));
+    this.quad(v(a, 0, b), v(a, 0, -b), v(a, h, -b), v(a, h, b), col, uv(d)); this.quad(v(-a, 0, -b), v(-a, 0, b), v(-a, h, b), v(-a, h, -b), col, uv(d));
+    this.quad(v(-a, h, b), v(a, h, b), v(a, h, -b), v(-a, h, -b), col, uvS ? [0, 0, 0, 0, 0, 0, 0, 0] : undefined);
+  }
+  cone(x, y, z, r, h, n, col, col2 = col) {
+    for (let k = 0; k < n; k++) { const a = k / n * 6.283, b = (k + 1) / n * 6.283, t = [x, y + h, z];
+      this.quad([x + Math.cos(b) * r, y, z + Math.sin(b) * r], [x + Math.cos(a) * r, y, z + Math.sin(a) * r], t, t, k % 2 ? col : col2); }
+  }
+  mesh(mat, normals = true) {
+    const ge = new THREE.BufferGeometry();
+    ge.setAttribute("position", new THREE.Float32BufferAttribute(this.p, 3)); ge.setAttribute("color", new THREE.Float32BufferAttribute(this.c, 3));
+    ge.setAttribute("uv", new THREE.Float32BufferAttribute(this.u, 2)); ge.setIndex(this.i); if (normals) ge.computeVertexNormals();
+    return new THREE.Mesh(ge, mat);
+  }
+}
+// 沿賽道鋪一條帶狀面：左右偏移 a、b，高度 ya、yb
+function ribbon(T, a, b, ya, yb, mat, rowColor, vRep) {
+  const p = [], c = [], u = [], idx = [];
+  for (let i = 0; i <= T.N; i++) {
+    const rx = Math.cos(T.th[i]), rz = Math.sin(T.th[i]);
+    p.push(T.x[i] + rx * a, T.y[i] + ya, T.z[i] + rz * a, T.x[i] + rx * b, T.y[i] + yb, T.z[i] + rz * b);
+    const col = rowColor ? rowColor(i) : null; if (col) c.push(col.r, col.g, col.b, col.r, col.g, col.b);
+    const v = i / T.N * (vRep || 1); u.push(0, v, 1, v);
+    if (i < T.N) { const n = i * 2; idx.push(n, n + 1, n + 3, n, n + 3, n + 2); }
+  }
+  const ge = new THREE.BufferGeometry();
+  ge.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); ge.setAttribute("uv", new THREE.Float32BufferAttribute(u, 2));
+  if (rowColor) ge.setAttribute("color", new THREE.Float32BufferAttribute(c, 3));
+  ge.setIndex(idx); ge.computeVertexNormals();
+  return new THREE.Mesh(ge, mat);
+}
+// 流線車身：沿車長的截面 [z, 底半寬, 頂半寬, 底高, 頂高] 依序相連
+function loft(q, st, col) {
+  const ring = (s) => [[-s[1], s[3], s[0]], [s[1], s[3], s[0]], [s[2], s[4], s[0]], [-s[2], s[4], s[0]]];
+  for (let i = 0; i < st.length - 1; i++) { const a = ring(st[i]), b = ring(st[i + 1]);
+    for (let k = 0; k < 4; k++) q.quad(a[k], b[k], b[(k + 1) % 4], a[(k + 1) % 4], col); }
+  const f = ring(st[0]), e = ring(st[st.length - 1]); q.quad(f[1], f[0], f[3], f[2], col); q.quad(e[0], e[1], e[2], e[3], col);
+}
+function flat(q, mat) { const m = q.mesh(mat, false); m.geometry = m.geometry.toNonIndexed(); m.geometry.computeVertexNormals(); return m; }
+let glowTex = null;
+function makeCar(color, ghost = false) {
+  const G = new THREE.Group(), col = new THREE.Color(color), white = new THREE.Color("#fff"), dark = new THREE.Color("#10131f");
+  const lam = (o) => (ghost ? new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true, side: THREE.DoubleSide }, o)));
+  const body = new Quads();
+  loft(body, [[-2.25, 0.72, 0.62, 0.26, 0.42], [-1.6, 0.98, 0.84, 0.2, 0.62], [-0.6, 0.98, 0.88, 0.2, 0.74], [0.9, 1.02, 0.94, 0.2, 0.84], [1.75, 1.04, 0.96, 0.22, 0.9], [2.15, 0.94, 0.9, 0.34, 0.84]], col);
+  body.box(0, 1.12, 1.95, 1.9, 0.07, 0.42, 0, col); body.box(-0.7, 0.84, 1.95, 0.08, 0.3, 0.2, 0, dark); body.box(0.7, 0.84, 1.95, 0.08, 0.3, 0.2, 0, dark);
+  body.box(0, 0.1, -2.05, 1.7, 0.12, 0.4, 0, dark); body.box(0, 0.12, 2.0, 1.6, 0.24, 0.3, 0, dark);
+  G.add(flat(body, lam({ emissive: col, emissiveIntensity: 0.42 })));
+  const glass = new Quads();
+  loft(glass, [[-0.85, 0.74, 0.7, 0.7, 0.74], [-0.15, 0.78, 0.56, 0.74, 1.16], [0.65, 0.78, 0.56, 0.8, 1.18], [1.65, 0.7, 0.6, 0.86, 0.91]], new THREE.Color("#16203a"));
+  G.add(flat(glass, lam()));
+  if (!ghost) {
+    const lights = new Quads();
+    for (const s of [-1, 1]) { lights.box(s * 0.66, 0.46, -1.95, 0.42, 0.1, 0.34, 0, new THREE.Color("#dff6ff")); }
+    G.add(lights.mesh(new THREE.MeshBasicMaterial({ vertexColors: true })));
+    const tail = new Quads(); tail.box(0, 0.62, 2.1, 1.62, 0.1, 0.14, 0, white);
+    const tm = tail.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, color: "#ff2244" })); G.add(tm); G.userData.tail = tm.material;
+    G.userData.wheels = [];
+    const wg = new THREE.CylinderGeometry(0.37, 0.37, 0.3, 14); wg.rotateZ(Math.PI / 2);
+    const rim = new THREE.CylinderGeometry(0.2, 0.2, 0.32, 6); rim.rotateZ(Math.PI / 2);
+    for (const [x, z] of [[-0.93, -1.35], [0.93, -1.35], [-0.95, 1.35], [0.95, 1.35]]) {
+      const pv = new THREE.Group(), sp = new THREE.Group(); pv.position.set(x, 0.37, z);
+      sp.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ color: "#11131c" })), new THREE.Mesh(rim, new THREE.MeshLambertMaterial({ color: "#aab4d0", emissive: "#333" }))); pv.add(sp); G.add(pv); G.userData.wheels.push([pv, sp, z < 0]);
+    }
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 7), new THREE.MeshBasicMaterial({ map: glowTex, color, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    under.rotation.x = -Math.PI / 2; under.position.y = 0.06; G.add(under);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5.8), new THREE.MeshBasicMaterial({ map: glowTex, color: "#000", transparent: true, opacity: 0.75, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.04; G.add(sh);
+    const flame = new THREE.Group();
+    for (const s of [-0.45, 0.45]) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.4, 8).rotateX(Math.PI / 2).translate(0, 0, 0.7), new THREE.MeshBasicMaterial({ color: "#6fe9ff", transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })); f.position.set(s, 0.36, 0); flame.add(f); }
+    flame.position.z = 2.1;
+    flame.visible = false; G.add(flame); G.userData.flame = flame;
+  }
+  return G;
+}
+function disposeScene() {
+  scene?.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } }); scene = null; glowTex = null;
+}
+function buildScene(idx) {
+  disposeScene();
+  T = getTrack(idx); const th = THEMES[T.def.theme], rng = mulberry32(77 + idx), C = (c) => new THREE.Color(c), theme = T.def.theme;
+  scene = new THREE.Scene(); scene.fog = new THREE.Fog(th.fog, ...th.fogR); scene.background = C(th.fog);
+  scene.add(new THREE.HemisphereLight(th.hemi[0], th.hemi[1], th.hemi[2])); const sun = new THREE.DirectionalLight(th.sun[0], th.sun[1]); sun.position.set(-0.5, 0.7, -0.6); scene.add(sun);
+  glowTex = tex(64, 64, (c) => { const r = c.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.5, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = r; c.fillRect(0, 0, 64, 64); });
+
+  // 天空：漸層球加太陽／月亮與星星，跟著鏡頭走
+  sky = new THREE.Group();
+  const sg = new THREE.SphereGeometry(1500, 24, 24), sc = [], a = C(th.top), b = C(th.mid), h = C(th.hor), f = C(th.fog), sp = sg.attributes.position, tmp = new THREE.Color();
+  for (let i = 0; i < sp.count; i++) { const e = sp.getY(i) / 1500; if (e < 0) tmp.copy(f); else if (e < 0.06) tmp.lerpColors(f, h, e / 0.06); else if (e < 0.32) tmp.lerpColors(h, b, (e - 0.06) / 0.26); else tmp.lerpColors(b, a, (e - 0.32) / 0.68); sc.push(tmp.r, tmp.g, tmp.b); }
+  sg.setAttribute("color", new THREE.Float32BufferAttribute(sc, 3)); sky.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
+  if (theme !== "coast") { const st = []; for (let i = 0; i < 700; i++) { const u = rng() * 6.283, e = 0.12 + rng() * 0.88, r = Math.sqrt(1 - e * e); st.push(Math.cos(u) * r * 1400, e * 1400, Math.sin(u) * r * 1400); }
+    const ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.Float32BufferAttribute(st, 3)); sky.add(new THREE.Points(ge, new THREE.PointsMaterial({ color: "#dfe8ff", size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 }))); }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(theme === "city" ? 190 : theme === "coast" ? 130 : 60, 48), new THREE.MeshBasicMaterial({ fog: false, depthWrite: false, map: tex(8, 256, (c, w, hh) => {
+    const q = c.createLinearGradient(0, 0, 0, hh); if (theme === "city") { q.addColorStop(0, "#ffd23f"); q.addColorStop(1, "#ff2f8e"); } else if (theme === "coast") { q.addColorStop(0, "#fff3c4"); q.addColorStop(1, "#ffb35c"); } else { q.addColorStop(0, "#ffffff"); q.addColorStop(1, "#cfe6ff"); }
+    c.fillStyle = q; c.fillRect(0, 0, w, hh); }) }));
+  disc.position.set(theme === "city" ? 130 : -420, theme === "city" ? 190 : theme === "coast" ? 170 : 520, -1250); disc.lookAt(0, 0, 0); disc.renderOrder = 1; sky.add(disc); scene.add(sky);
+
+  // 路面與邊界
+  const roadTex = tex(256, 256, (c, w, hh) => {
+    c.fillStyle = th.road; c.fillRect(0, 0, w, hh);
+    for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${rng() < 0.5 ? "0,0,0" : "255,255,255"},${0.03 + rng() * 0.05})`; c.fillRect(rng() * w, rng() * hh, 2, 2); }
+    c.fillStyle = theme === "city" ? "#9fefff" : "#f2f2f2"; c.fillRect(7, 0, 5, hh); c.fillRect(w - 12, 0, 5, hh);
+    c.globalAlpha = 0.8; for (const x of [w / 3, w * 2 / 3]) c.fillRect(x - 2, 0, 4, hh * 0.42);
+  });
+  const lamb = (o) => new THREE.MeshLambertMaterial(Object.assign({ side: THREE.DoubleSide }, o));
+  scene.add(ribbon(T, -T.w, T.w, 0.02, 0.02, lamb({ map: roadTex }), null, Math.round(T.L / 14)));
+  const c1 = C("#e8364f"), c2 = C("#f4f4f8"), shc = (i) => (Math.floor(i / 2) % 2 ? c1 : c2);
+  for (const s of [-1, 1]) {
+    const ab = (x, y) => (s < 0 ? [-y, -x] : [x, y]);
+    scene.add(ribbon(T, ...ab(T.w, T.w + 0.9), 0.04, 0.04, lamb({ vertexColors: true }), shc));
+    scene.add(ribbon(T, ...ab(T.w + 0.9, T.wall + 0.4), 0, 0, lamb({ color: C(th.road).multiplyScalar(0.62) })));
+    const wc = C(th.wall[s < 0 ? 0 : 1]), wcd = wc.clone().multiplyScalar(0.35);
+    scene.add(ribbon(T, s * T.wall, s * T.wall, -3, 0.62, lamb({ color: "#39405c" })));
+    scene.add(ribbon(T, s * T.wall, s * T.wall, 0.62, 0.95, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), (i) => (i % 12 < 9 ? wc : wcd)));
+  }
+
+  // 地形：離賽道近的地方貼著路面，遠處依主題變成山或海
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < T.N; i++) { x0 = Math.min(x0, T.x[i]); x1 = Math.max(x1, T.x[i]); y0 = Math.min(y0, T.z[i]); y1 = Math.max(y1, T.z[i]); }
+  const coarse = []; for (let i = 0; i < T.N; i += 4) coarse.push([T.x[i], T.z[i], T.y[i]]);
+  const near = (x, z) => { let bd = Infinity, sw = 0, sy = 0; for (const c of coarse) { const d = (c[0] - x) ** 2 + (c[1] - z) ** 2; if (d < bd) bd = d; const q = 1 / (d * d + 60); sw += q; sy += q * c[2]; } return [Math.sqrt(bd), sy / sw]; };
+  const inside = (x, z) => { let r = false; for (let i = 0, j = coarse.length - 1; i < coarse.length; j = i++) { const a = coarse[i], b = coarse[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
+  const hill = (x, z) => Math.sin(x * 0.013 + 1) * Math.cos(z * 0.011) * 0.5 + Math.sin(x * 0.031 + z * 0.023) * 0.3 + 0.5;
+  const ground = (x, z) => {
+    const [d, y] = near(x, z), out = !inside(x, z);
+    if (theme === "city") return [y - 0.35, d];
+    if (theme === "coast") return [y - 0.4 + (out ? -smooth01(18, 95, d) * (y + 14) : smooth01(18, 80, d) * hill(x, z) * 16), d];
+    return [y - 0.4 + smooth01(16, 110, d) * hill(x, z) * (out ? 85 : 26), d];
+  };
+  const PAD = theme === "snow" ? 330 : 260, GX = 84, GZ = 84, gp = [], gc = [], gi = [], gu = [], cA = C(th.ground), cB = C(theme === "coast" ? "#d9b878" : theme === "snow" ? "#9fbcd6" : "#14102e"), cR = C("#5f6b7d");
+  for (let j = 0; j <= GZ; j++) for (let i = 0; i <= GX; i++) {
+    const x = lerp(x0 - PAD, x1 + PAD, i / GX), z = lerp(y0 - PAD, y1 + PAD, j / GZ), [y, d] = ground(x, z);
+    gp.push(x, y, z); gu.push(x / 12, z / 12);
+    tmp.copy(cA).lerp(cB, theme === "coast" ? smooth01(3, -2, y) : rng() * 0.5); if (theme === "snow" && d > 40) tmp.lerp(cR, smooth01(0.55, 1, Math.abs(Math.sin(x * 0.05) * Math.cos(z * 0.06))) * 0.6); gc.push(tmp.r, tmp.g, tmp.b);
+    if (i < GX && j < GZ) { const n = j * (GX + 1) + i; gi.push(n, n + GX + 1, n + 1, n + 1, n + GX + 1, n + GX + 2); }
+  }
+  const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3)); gg.setAttribute("color", new THREE.Float32BufferAttribute(gc, 3)); gg.setAttribute("uv", new THREE.Float32BufferAttribute(gu, 2)); gg.setIndex(gi); gg.computeVertexNormals();
+  // 地形網格比路面粗，靠近路的地方壓低一點，避免穿出路面
+  scene.add(new THREE.Mesh(gg, theme === "city" ? new THREE.MeshBasicMaterial({ map: tex(64, 64, (c) => { c.fillStyle = "#0c0a20"; c.fillRect(0, 0, 64, 64); c.strokeStyle = "#5a2a9c"; c.lineWidth = 2; c.strokeRect(0, 0, 64, 64); }) }) : lamb({ vertexColors: true, flatShading: theme === "snow" })));
+  if (theme === "coast") { const sea = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), new THREE.MeshLambertMaterial({ color: "#3f6fa8", emissive: "#7a3a4a", emissiveIntensity: 0.5 })); sea.rotation.x = -Math.PI / 2; sea.position.set((x0 + x1) / 2, -3.2, (y0 + y1) / 2); scene.add(sea); }
+
+  // 路旁景物
+  const solid = new Quads(), glow = new Quads(), bld = new Quads(), signs = new Quads(), col = (v) => C(v);
+  const side = (i, d) => [T.x[i] + Math.cos(T.th[i]) * d, T.z[i] + Math.sin(T.th[i]) * d];
+  const free = (x, z, m) => near(x, z)[0] > m;
+  if (theme === "city") {
+    const nc = ["#00e5ff", "#ff3df2", "#ffb547", "#7cff6b", "#7a8cff"];
+    for (let i = 0; i < T.N; i += 9) for (const s of [-1, 1]) {
+      const w = 12 + rng() * 16, dd = 12 + rng() * 14, off = T.wall + 14 + rng() * 34, [x, z] = side(i, s * off); if (!free(x, z, T.wall + Math.hypot(w, dd) / 2 + 3)) continue;
+      const hgt = 14 + rng() * rng() * 95, r = -T.th[i], cl = col(nc[Math.floor(rng() * 5)]); bld.box(x, -0.4, z, w, hgt, dd, r, cl.clone().lerp(col("#fff"), 0.35), 16);
+      if (rng() < 0.55) glow.box(x, hgt - 0.4, z, w + 0.5, 0.6, dd + 0.5, r, cl);
+    }
+    for (let i = 5; i < T.N; i += 16) { const s = (i / 16 | 0) % 2 ? 1 : -1, [x, z] = side(i, s * (T.wall + 1)), [x2, z2] = side(i, s * (T.wall - 2.4)), cl = col(s > 0 ? "#ff3df2" : "#00e5ff"); solid.box(x, 0, z, 0.25, 8, 0.25, 0, col("#454a66")); glow.box((x + x2) / 2, 7.9, (z + z2) / 2, 3.6, 0.18, 0.4, -T.th[i], cl); }
+  } else {
+    const cnt = theme === "snow" ? 620 : 420;
+    for (let n = 0; n < cnt; n++) {
+      const i = Math.floor(rng() * T.N), s = rng() < 0.5 ? -1 : 1, off = T.wall + 5 + rng() * rng() * 70, [x, z] = side(i, s * off); if (!free(x, z, T.wall + 4)) continue;
+      const y = ground(x, z)[0]; if (theme === "coast" && y < -1.5) continue; const k = 0.8 + rng() * 0.9;
+      if (theme === "snow") { solid.box(x, y - 0.6, z, 0.6 * k, 2.4, 0.6 * k, 0, col("#4b3a30")); for (let q = 0; q < 3; q++) solid.cone(x, y + (1.2 + q * 1.9) * k, z, (2.5 - q * 0.65) * k, 3 * k, 6, col("#2f5d50"), col("#dcebf5")); }
+      else { const lean = (rng() - 0.5) * 1.6, hh = 7 * k; solid.quad([x - 0.22, y - 0.5, z], [x + 0.22, y - 0.5, z], [x + lean + 0.14, y + hh, z], [x + lean - 0.14, y + hh, z], col("#8a6a48")); solid.quad([x, y - 0.5, z - 0.22], [x, y - 0.5, z + 0.22], [x + lean, y + hh, z + 0.14], [x + lean, y + hh, z - 0.14], col("#7a5c3d"));
+        for (let q = 0; q < 7; q++) { const u = q / 7 * 6.283 + rng(), r = 3.2 * k, px = x + lean, py = y + hh, cx = Math.cos(u), cz = Math.sin(u); solid.quad([px, py, z], [px + cx * r * 0.55 - cz * 0.55, py + 0.7, z + cz * r * 0.55 + cx * 0.55], [px + cx * r, py - 1.1, z + cz * r], [px + cx * r * 0.55 + cz * 0.55, py + 0.7, z + cz * r * 0.55 - cx * 0.55], col(q % 2 ? "#3f7d46" : "#58994f")); } }
+    }
+    for (let i = 6; i < T.N; i += 20) for (const s of [-1, 1]) { const [x, z] = side(i, s * (T.wall + 0.6)); solid.box(x, T.y[i], z, 0.16, 1.9, 0.16, 0, col("#8890a6")); glow.box(x, T.y[i] + 1.9, z, 0.32, 0.32, 0.32, 0, col(s < 0 ? th.wall[0] : th.wall[1])); }
+  }
+  // 急彎外側的箭頭牌
+  for (let i = 0; i < T.N; i += 7) { const k = T.k[i]; if (Math.abs(k) < 1 / 85) continue; const s = k > 0 ? -1 : 1, t = T.th[i], [x, z] = side(i, s * (T.wall + 0.5)), rx = Math.cos(t) * 1.5, rz = Math.sin(t) * 1.5, y = T.y[i] + 1.15;
+    const l = [x - rx, y, z - rz], r = [x + rx, y, z + rz]; signs.quad(l, r, [r[0], y + 2, r[2]], [l[0], y + 2, l[2]], col("#fff"), k > 0 ? [0, 0, 1, 0, 1, 1, 0, 1] : [1, 0, 0, 0, 0, 1, 1, 1]); }
+  // 起點拱門
+  { const t = T.th[0]; for (const s of [-1, 1]) { const [x, z] = side(0, s * (T.wall + 0.8)); solid.box(x, T.y[0] - 1, z, 1, 9, 1, -t, col("#2c3350")); }
+    glow.box(T.x[0], T.y[0] + 7.9, T.z[0], T.wall * 2 + 2.6, 0.2, 1.2, -t, col(T.def.color)); glow.box(T.x[0], T.y[0] + 6, T.z[0], T.wall * 2 + 2.6, 0.2, 1.2, -t, col(T.def.color));
+    const ck = tex(256, 32, (c) => { for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? "#fff" : "#0a0c16"; c.fillRect(i * 8, j * 8, 8, 8); } });
+    const ban = new Quads(); ban.box(T.x[0], T.y[0] + 6.2, T.z[0], T.wall * 2 + 1.6, 1.7, 0.5, -t, col("#fff")); scene.add(ban.mesh(new THREE.MeshBasicMaterial({ map: ck })));
+    const ln = new Quads(), v = (d, f, y = T.y[0] + 0.05) => [T.x[0] + Math.cos(t) * d + Math.sin(t) * f, y, T.z[0] + Math.sin(t) * d - Math.cos(t) * f]; ln.quad(v(-T.w, -1), v(T.w, -1), v(T.w, 1), v(-T.w, 1), col("#fff")); scene.add(ln.mesh(new THREE.MeshBasicMaterial({ map: ck, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))); }
+  if (solid.i.length) scene.add(flat(solid, lamb({ vertexColors: true })));
+  if (glow.i.length) scene.add(glow.mesh(new THREE.MeshBasicMaterial({ vertexColors: true }), false));
+  if (signs.i.length) scene.add(signs.mesh(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: tex(96, 64, (c) => { c.fillStyle = "#1a1020"; c.fillRect(0, 0, 96, 64); c.strokeStyle = "#ffcf3f"; c.lineWidth = 11; for (const x of [18, 50]) { c.beginPath(); c.moveTo(x, 8); c.lineTo(x + 24, 32); c.lineTo(x, 56); c.stroke(); } }) }), false));
+  if (bld.i.length) scene.add(bld.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, map: tex(128, 128, (c) => { c.fillStyle = "#0d0b20"; c.fillRect(0, 0, 128, 128); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const r = rng(); if (r < 0.52) continue; c.fillStyle = r > 0.92 ? "#fff6d8" : r > 0.7 ? "#8f7fd0" : "#3a3170"; c.fillRect(i * 16 + 4, j * 16 + 4, 8, 9); } }) }), false));
+
+  // 氮氣光球
+  orbMeshes = T.orbs.map((o) => { const p = T.at(o.s), m = new THREE.Group(); m.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.75), new THREE.MeshBasicMaterial({ color: "#8ff4ff" })));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: "#28b8ff", transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.set(4, 4, 1); m.add(sp);
+    m.position.set(p.x + Math.cos(p.th) * o.d, p.y + 1.1, p.z + Math.sin(p.th) * o.d); scene.add(m); return m; });
+  // 粒子（煙、火花、氮氣）
+  { const n = 260, ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3).fill(-999), 3)); ge.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    const pts = new THREE.Points(ge, new THREE.PointsMaterial({ size: 0.6, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pts.frustumCulled = false; scene.add(pts); fx = { n, pts, i: 0, ps: Array.from({ length: n }, () => ({ t: 0 })) }; }
+  carMeshes = []; ghostMesh = null;
+}
+function emit(x, y, z, vx, vy, vz, col, life) { const p = fx.ps[fx.i = (fx.i + 1) % fx.n]; Object.assign(p, { x, y, z, vx, vy, vz, r: col[0], g: col[1], b: col[2], t: life, life }); }
+function updateFx(dt) {
+  if (!fx) return; const pa = fx.pts.geometry.attributes.position, ca = fx.pts.geometry.attributes.color;
+  for (let i = 0; i < fx.n; i++) { const p = fx.ps[i]; if (p.t <= 0) { pa.setY(i, -999); continue; } p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; const k = Math.max(0, p.t / p.life); pa.setXYZ(i, p.x, p.y, p.z); ca.setXYZ(i, p.r * k, p.g * k, p.b * k); }
+  pa.needsUpdate = ca.needsUpdate = true;
+}
+function setCars(cars) {
+  for (const m of carMeshes) scene.remove(m);
+  carMeshes = cars.map((c) => { const m = makeCar(c.color); scene.add(m); return m; });
+}
+const tp = {};
+function placeCar(m, c, dt) {
+  T.at(c.dist, tp); const rx = Math.cos(tp.th), rz = Math.sin(tp.th);
+  m.position.set(tp.x + rx * c.d, tp.y + 0.03, tp.z + rz * c.d);
+  c.vis = lerp(c.vis || 0, c.drift * 0.38 + (c.ai ? 0 : c.steer * 0.07), Math.min(1, dt * 7));
+  m.rotation.order = "YXZ"; m.rotation.y = -(tp.th + c.phi + c.vis); m.rotation.x = Math.atan(tp.slope) + (c.off ? Math.sin(game.clock * 40) * 0.012 : 0); m.rotation.z = c.steer * 0.045 * Math.min(1, c.v / 30);
+  const u = m.userData; if (!u.wheels) return;
+  for (const [pv, sp, front] of u.wheels) { sp.rotation.x -= c.v * dt / 0.37; if (front) pv.rotation.y = -c.steer * 0.42; }
+  u.tail.color.set(c.brake ? "#ff5570" : "#8a1026");
+  u.flame.visible = c.boostT > 0; if (c.boostT > 0) u.flame.scale.set(1, 1, 0.7 + Math.random() * 0.6 + Math.min(1, c.boostT));
+  if (dt > 0 && (c.drift || c.boostT > 0 || (c.off && c.v > 10))) {
+    const th = tp.th + c.phi + c.vis, fx1 = Math.sin(th), fz1 = -Math.cos(th);
+    for (const s of [-0.9, 0.9]) { if (Math.random() > dt * 45) continue; const x = m.position.x - fx1 * 1.6 + rx * s, z = m.position.z - fz1 * 1.6 + rz * s;
+      emit(x, m.position.y + 0.2, z, (Math.random() - 0.5) * 3 + fx1 * c.v * 0.35, 1 + Math.random() * 2, (Math.random() - 0.5) * 3 + fz1 * c.v * 0.35, c.boostT > 0 ? [0.2, 0.7, 1] : c.drift ? [1, 0.6, 0.25] : [0.5, 0.45, 0.4], 0.45); }
+  }
+}
+const aim = THREE ? new THREE.Vector3() : null;
+function updateCamera(P, dt) {
+  const c = P.car, cam = P.cam, r = P.rect; T.at(c.dist, tp);
+  const want = tp.th + c.phi * 0.55; P.camTh = P.camTh == null ? want : P.camTh + wrapPi(want - P.camTh) * (1 - Math.exp(-dt * 7));
+  const rx = Math.cos(tp.th), rz = Math.sin(tp.th), x = tp.x + rx * c.d, z = tp.z + rz * c.d, narrow = r.w / r.h < 1;
+  const back = (narrow ? 8.6 : 7) + (c.boostT > 0 ? 1.4 : 0), up = narrow ? 3.5 : 2.9, sx = Math.sin(P.camTh), cz = -Math.cos(P.camTh);
+  P.back = lerp(P.back ?? back, back, Math.min(1, dt * 4)); P.shake = Math.max(0, P.shake - dt * 2.4);
+  const j = P.shake * 0.35 + (c.boostT > 0 ? 0.05 : 0) + (c.off && c.v > 8 ? 0.05 : 0), rj = () => (Math.random() - 0.5) * j;
+  cam.position.set(x - sx * P.back + rj(), tp.y + up - tp.slope * P.back * 0.8 + rj(), z - cz * P.back + rj());
+  aim.set(x + sx * 9, tp.y + 1.1 + tp.slope * 9, z + cz * 9); cam.up.set(0, 1, 0); cam.lookAt(aim); cam.rotateZ(-c.steer * 0.035 * Math.min(1, c.v / 40));
+  P.fov = lerp(P.fov, (narrow ? 72 : 58) + clamp(c.v / VMAX, 0, 1.3) * 14 + (c.boostT > 0 ? 8 : 0), Math.min(1, dt * 4));
+  cam.fov = P.fov; cam.aspect = r.w / r.h; cam.updateProjectionMatrix();
+}
+
+// ===== 輸入 =====
+const KEYS = {
+  KeyA: [0, "l"], KeyD: [0, "r"], KeyS: [0, "b"], Space: [0, "n"], ShiftLeft: [0, "n"],
+  ArrowLeft: [1, "l"], ArrowRight: [1, "r"], ArrowDown: [1, "b"], Enter: [1, "n"], ShiftRight: [1, "n"],
+};
+function onKey(e, down) {
+  if (e.code === "Escape" && down && !e.repeat) { if (game.paused) resume(); else pause(); return; }
+  const m = KEYS[e.code]; if (!m || game.mode === "menu" || game.mode === "result") return;
+  if (game.mode === "ready" && down && !e.repeat) { startCountdown(); }
+  if (game.paused) return;
+  e.preventDefault();
+  const P = players[game.duo ? m[0] : 0];
+  if (m[1] === "n") { if (down && !e.repeat) P.nitroKey = true; } else P.keys[m[1]] = down ? 1 : 0;
+}
+addEventListener("keydown", (e) => onKey(e, true)); addEventListener("keyup", (e) => onKey(e, false));
+addEventListener("blur", () => players.forEach((P) => { P.keys = { l: 0, r: 0, b: 0 }; P.touch = null; P.padBrake = false; }));
+cv.addEventListener("pointerdown", (e) => {
+  if (game.mode === "ready") { startCountdown(); return; }
+  if (game.mode !== "race" && game.mode !== "grid") return;
+  if (e.pointerType !== "mouse") document.body.classList.add("touch");
+  const P = players[game.duo && e.clientX > W / 2 ? 1 : 0]; P.touch = { id: e.pointerId, x0: e.clientX, x: e.clientX }; try { cv.setPointerCapture(e.pointerId); } catch {}
+});
+addEventListener("pointermove", (e) => { for (const P of players) if (P.touch?.id === e.pointerId) P.touch.x = e.clientX; });
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => { for (const P of players) if (P.touch?.id === e.pointerId) P.touch = null; });
+for (const b of document.querySelectorAll(".pad button")) {
+  const P = players[+b.parentElement.dataset.p], k = b.dataset.k;
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (k === "nitro") P.nitroKey = true; else P.padBrake = true; });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(t, () => { if (k === "brake") P.padBrake = false; });
+}
+const inp = { steer: 0, gas: true, brake: false, nitro: false };
+function readInput(P, dt) {
+  const K = P.keys, dir = K.r - K.l, tgt = P.touch ? clamp((P.touch.x - P.touch.x0) / Math.min(140, P.rect.w * 0.22), -1, 1) : dir;
+  P.keySteer = P.touch ? tgt : P.keySteer + clamp(tgt - P.keySteer, -dt * (dir ? 3.4 : 6), dt * (dir ? 3.4 : 6));
+  const manual = dir || K.b || P.touch || P.padBrake || Math.abs(P.keySteer) > 0.01;
+  if (game.input === "hand" && !manual) { const c = P.ctl; inp.steer = c.steer; inp.gas = c.gas; inp.brake = c.brake; }
+  else { inp.steer = P.keySteer; inp.brake = !!(K.b || P.padBrake); inp.gas = !inp.brake; }
+  inp.nitro = P.nitroKey || P.ctl.nitro; P.nitroKey = false; P.ctl.nitro = false;
+  return inp;
+}
+
+// ===== 比賽流程 =====
+const say = (P, text, color = "#fff", t = 1.6) => { P.msg = { text, color, t, t0: t }; };
+function buildGrid() {
+  const n = game.trial ? 0 : game.duo ? 3 : 5, rng = mulberry32((Date.now() & 0xffff) + 1), cars = [];
+  for (let i = 0; i < n; i++) cars.push(newCar({ ai: makeAI(i, settings.ai, rng), color: AI_COLORS[i], name: AI_NAMES[i] }));
+  for (const P of activePlayers()) { P.car = newCar({ color: P.color, name: game.duo ? P.name : "你", p: P }); cars.push(P.car); P.camTh = null; P.back = null; P.fov = 62; P.msg = null; P.keySteer = 0; P.nitroKey = false; P.touch = null; P.ctl.nitro = false; }
+  cars.forEach((c, i) => { c.dist = -7 - (game.duo && c.p ? n * 7 + 1 : i * 7); c.d = (game.duo && c.p ? (c.p.i ? 1 : -1) : i % 2 ? 1 : -1) * T.w * 0.38; c.vis = 0; });
+  game.cars = cars; T.orbs.forEach((o) => (o.off = 0)); setCars(cars);
+}
+function begin() {
+  if (!renderer) return;
+  store.set = settings; save();
+  game.duo = settings.mode === "duo"; game.trial = settings.mode === "trial"; game.laps = +settings.laps;
+  if (T?.def !== TRACKS[settings.track]) buildScene(settings.track);
+  document.body.classList.toggle("duo", game.duo); document.body.classList.toggle("hand", game.input === "hand"); document.body.classList.add("playing");
+  buildGrid(); layoutViews(); game.time = 0; game.endT = 0; game.paused = false; game.rec = []; game.recT = 0; game.ghost = null;
+  if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+  if (game.trial && Array.isArray(store.ghost[bestKey()])) { game.ghost = store.ghost[bestKey()]; ghostMesh = makeCar("#cfe8ff", true); scene.add(ghostMesh); }
+  for (const id of ["menu", "pause", "result"]) $(id).classList.add("hidden");
+  for (const P of players) P.ctl.reset();
+  if (game.input === "hand") { landmarker.setOptions({ numHands: game.duo ? 4 : 2 }).catch?.(() => {}); game.mode = "ready"; } else startCountdown();
+}
+function startCountdown() { game.mode = "grid"; game.cd = 3.99; game.cdN = 4; }
+function onFinish(c) {
+  if (!c.p) return; const pos = rankCars(game.cars).indexOf(c) + 1;
+  say(c.p, game.trial ? "完成！" : `第 ${pos} 名`, pos === 1 ? "#ffd23f" : "#fff", 5); sfx.finish();
+  c.ai = Object.assign(makeAI(0, "easy", Math.random), { name: c.name });     // 過線後改成自動駕駛
+}
+function simulate(dt) {
+  const lead = Math.max(...activePlayers().map((P) => P.car.dist));
+  game.time += dt;
+  for (const c of game.cars) {
+    const prev = c.dist;
+    if (c.p && c.finish == null) {
+      stepCar(c, readInput(c.p, dt), T, dt, ASSISTS[settings.assist]);
+      if (c.nitroFx) { c.nitroFx = false; sfx.nitro(); }
+    } else stepAI(c, game.cars, T, dt, c.p ? null : lead);
+    const ev = checkLap(c, prev, T, game.time, dt, game.laps);
+    if (ev === "finish") onFinish(c);
+    else if (ev === "lap" && c.p) { sfx.lap(); say(c.p, c.lap === game.laps ? "最後一圈" : `第 ${c.lap} 圈`, "#ffd23f"); }
+  }
+  collide(game.cars, T);
+  for (const c of game.cars) { if (!c.p) { c.hit = 0; continue; } if (c.hit > 0) { if (c.hit > 0.12 && game.clock - (c.hitAt || -9) > 0.18) { sfx.hit(c.hit); c.hitAt = game.clock; } c.p.shake = Math.max(c.p.shake, c.hit); c.hit = 0; } }
+  T.orbs.forEach((o) => {
+    if (o.off > 0) { o.off -= dt; return; }
+    for (const c of game.cars) { if (!c.p || c.finish != null) continue; const ds = mod(c.dist - o.s + T.L / 2, T.L) - T.L / 2; if (Math.abs(ds) < 3 && Math.abs(c.d - o.d) < 2.2) { o.off = 5; c.nitro = Math.min(1, c.nitro + 1 / 3); sfx.orb(); break; } }
+  });
+  if (game.trial) { game.recT -= dt; const c = players[0].car; if (game.recT <= 0 && c.finish == null) { game.recT += 0.1; game.rec.push(Math.round(c.dist * 10) / 10, Math.round(c.d * 100) / 100, Math.round(c.phi * 100) / 100); } }
+  const ps = activePlayers(), done = ps.filter((P) => P.car.finish != null);
+  if (done.length) { game.endT += dt; if ((done.length === ps.length && game.endT > 2.6 && ps.every((P) => game.time - P.car.finish > 2.5)) || game.endT > 40) showResult(); }
+}
+function showResult() {
+  game.mode = "result"; const rk = rankCars(game.cars), body = $("rBody"); let html = "";
+  const total = (c) => (c.finish != null ? fmtTime(c.finish) : "未完賽"), bl = (c) => fmtTime(c.laps.length ? Math.min(...c.laps) : null);
+  if (game.trial) {
+    const c = players[0].car, key = bestKey(), old = store.best[key], rec = c.finish != null && (!old || c.finish < old.total);
+    if (rec) { store.best[key] = { total: c.finish, lap: Math.min(...c.laps) }; store.ghost[key] = game.rec; save(); }
+    $("rTitle").textContent = "計時挑戰";
+    html = `<div class="big">${total(c)}</div><div class="rec">${rec ? "新紀錄！" : `最佳 ${fmtTime(old?.total)}`}</div><table><tr><th>圈</th><th></th><th>時間</th></tr>${c.laps.map((t, i) => `<tr><td>第 ${i + 1} 圈</td><td></td><td>${fmtTime(t)}</td></tr>`).join("")}<tr><td>最高時速</td><td></td><td>${Math.round(c.top * 3.6)} km/h</td></tr></table>`;
+  } else {
+    // 還沒跑完的電腦車手，用目前平均速度估完賽時間
+    const est = (c) => (c.finish != null || c.p ? total(c) : fmtTime(game.time + (game.laps * T.L - c.dist) / Math.max(20, (c.dist + 40) / Math.max(1, game.time))));
+    if (game.duo) { const [a, b] = players.map((P) => rk.indexOf(P.car)); $("rTitle").textContent = "雙人 PK"; html = `<div class="big" style="color:${players[a < b ? 0 : 1].color}">${a < b ? "P1" : "P2"} 獲勝！</div>`; }
+    else { const pos = rk.indexOf(players[0].car) + 1; $("rTitle").textContent = pos === 1 ? "冠軍！" : "完賽"; html = `<div class="big">第 ${pos} 名</div>`; }
+    html += `<table><tr><th>名次</th><th>車手</th><th>最快單圈</th><th>總時間</th></tr>${rk.map((c, i) => `<tr class="${c.p ? "me" : ""}"><td>${i + 1}</td><td style="color:${c.color}">${c.name}</td><td>${bl(c)}</td><td>${est(c)}</td></tr>`).join("")}</table>`;
+  }
+  body.innerHTML = html; $("result").classList.remove("hidden"); document.body.classList.remove("playing");
+}
+function pause() { if (game.paused || !["race", "grid", "ready"].includes(game.mode)) return; game.paused = true; $("pause").classList.remove("hidden"); }
+function resume() { game.paused = false; $("pause").classList.add("hidden"); }
+function toMenu() {
+  game.mode = "menu"; game.paused = false; game.duo = false; document.body.classList.remove("playing", "duo", "hand");
+  for (const id of ["pause", "result"]) $(id).classList.add("hidden"); $("menu").classList.remove("hidden");
+  renderTracks(); layoutViews(); demo();
+}
+// 選單背景：電腦車手在選到的賽道上跑
+function demo() {
+  if (!renderer) return; if (T?.def !== TRACKS[settings.track]) buildScene(settings.track);
+  if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+  const rng = mulberry32(5); game.cars = [0, 1, 2, 3].map((i) => newCar({ ai: makeAI(i, "normal", rng), color: AI_COLORS[i], dist: 40 - i * 11, d: (i % 2 ? 1 : -1) * 3, v: 30, vis: 0 }));
+  setCars(game.cars); players[0].car = game.cars[3]; players[0].camTh = null;
+}
+function renderTracks() {
+  const box = $("trackList"); box.innerHTML = ""; document.body.classList.toggle("trial", settings.mode === "trial");
+  TRACKS.forEach((d, i) => {
+    const t = getTrack(i), b = document.createElement("button"), best = store.best[`${d.id}-${settings.laps}`]; b.className = "trk" + (i === settings.track ? " sel" : ""); b.style.setProperty("--c", d.color);
+    b.innerHTML = `<canvas width="300" height="150"></canvas><div class="nm">${d.name}</div><div class="meta">${"★".repeat(d.stars)}${"☆".repeat(3 - d.stars)}　${(t.L / 1000).toFixed(1)} km<br>${d.desc}${best ? `<br>計時最佳 ${fmtTime(best.total)}` : ""}</div>`;
+    const c = b.firstChild.getContext("2d"); drawMap(c, t, 10, 10, 280, 130, d.color, 5);
+    b.addEventListener("click", () => { settings.track = i; store.set = settings; save(); renderTracks(); demo(); }); box.append(b);
+  });
+}
+function mapFit(t, x, y, w, h) {
+  if (!t.bb) { let a = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < t.N; i++) a = [Math.min(a[0], t.x[i]), Math.min(a[1], t.z[i]), Math.max(a[2], t.x[i]), Math.max(a[3], t.z[i])]; t.bb = a; }
+  const [x0, z0, x1, z1] = t.bb, s = Math.min(w / (x1 - x0), h / (z1 - z0)), ox = x + (w - (x1 - x0) * s) / 2, oy = y + (h - (z1 - z0) * s) / 2; return (px, pz2) => [ox + (px - x0) * s, oy + (pz2 - z0) * s];
+}
+function drawMap(c, t, x, y, w, h, color, lw) {
+  const f = mapFit(t, x, y, w, h); c.beginPath(); for (let i = 0; i <= t.N; i += 6) { const [a, b] = f(t.x[i % t.N], t.z[i % t.N]); i ? c.lineTo(a, b) : c.moveTo(a, b); } c.closePath();
+  c.lineJoin = "round"; c.strokeStyle = "rgba(0,0,0,.55)"; c.lineWidth = lw + 4; c.stroke(); c.strokeStyle = color; c.lineWidth = lw; c.stroke();
+  const [a, b] = f(t.x[0], t.z[0]); c.fillStyle = "#fff"; c.fillRect(a - lw * 1.4, b - 1.5, lw * 2.8, 3); return f;
+}
+
+// ===== HUD =====
+function text(s, x, y, size, color = "#fff", align = "left", weight = 800) {
+  g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.lineWidth = Math.max(2.5, size * 0.13); g.strokeStyle = "rgba(4,5,14,.75)"; g.lineJoin = "round"; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
+}
+function drawHud(P, dt) {
+  const c = P.car, r = P.rect, S = clamp(Math.min(r.w / 760, r.h / 640), 0.5, 1.35), m = 18 * S; g.save(); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip(); g.translate(r.x, r.y);
+  const rk = rankCars(game.cars), pos = rk.indexOf(c) + 1;
+  if (c.boostT > 0 || c.v > VMAX * 1.02) {   // 速度線
+    g.strokeStyle = "rgba(190,240,255,.35)"; g.lineWidth = 2 * S; const cx = r.w / 2, cy = r.h * 0.45; g.beginPath();
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, d = Math.max(r.w, r.h) * (0.36 + Math.random() * 0.2), l = 60 + Math.random() * 120; g.moveTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d); g.lineTo(cx + Math.cos(a) * (d + l), cy + Math.sin(a) * (d + l)); } g.stroke();
+  }
+  // 名次、圈數、時間
+  const gapL = game.duo && P.i ? 30 : 0, gapR = game.duo && !P.i ? 30 : 0, lx = m + gapL;
+  let y = m + 40 * S;
+  if (!game.trial) { text(String(pos), lx, y + 12 * S, 62 * S, pos === 1 ? "#ffd23f" : P.color); const w = g.measureText(String(pos)).width; text(`/${game.cars.length}`, lx + w + 5 * S, y + 12 * S, 24 * S, "#b8c2e6"); y += 46 * S; }
+  text(`第 ${c.lap}/${game.laps} 圈`, lx, y, 21 * S); text(fmtTime(c.finish ?? game.time), lx, y + 27 * S, 21 * S, "#cfe0ff");
+  if (c.laps.length) text(`最快 ${fmtTime(Math.min(...c.laps))}`, lx, y + 50 * S, 15 * S, "#9fb0dc", "left", 600);
+  if (game.duo) text(P.name, r.w / 2, m + 24 * S, 22 * S, P.color, "center");
+  // 小地圖
+  const mw = 130 * S, mh = 116 * S, mx = r.w - m - gapR - mw, my = m + (game.duo ? 0 : 40), f = drawMap(g, T, mx, my, mw, mh, "rgba(220,230,255,.75)", 3 * S);
+  for (const o of rk.slice().reverse()) { T.at(o.dist, tp); const [a, b] = f(tp.x, tp.z); g.fillStyle = o.color; g.beginPath(); g.arc(a, b, (o === c ? 6 : 4) * S, 0, 7); g.fill(); if (o === c) { g.strokeStyle = "#fff"; g.lineWidth = 2 * S; g.stroke(); } }
+  // 時速與氮氣（雙人鏡頭模式：小窗在中下方，P1 的儀表移到左下角）
+  const bx = game.duo && !P.i && game.input === "hand" ? m + 200 * S : r.w - m, by = r.h - m; text("km/h", bx, by - 30 * S, 15 * S, "#b8c2e6", "right"); text(String(Math.round(c.v * 3.6)), bx, by - 48 * S, 56 * S, c.boostT > 0 ? "#7ff0ff" : "#fff", "right");
+  const bw = 156 * S, sw = (bw - 8 * S) / 3; for (let i = 0; i < 3; i++) { const x = bx - bw + i * (sw + 4 * S), k = clamp(c.nitro * 3 - i, 0, 1); g.fillStyle = "rgba(6,8,20,.65)"; g.fillRect(x, by - 18 * S, sw, 14 * S); g.fillStyle = k >= 0.999 ? "#19d3ff" : "#2a6d9c"; g.fillRect(x, by - 18 * S, sw * k, 14 * S); g.strokeStyle = "rgba(160,220,255,.5)"; g.lineWidth = 1; g.strokeRect(x, by - 18 * S, sw, 14 * S); }
+  if (c.nitro >= 1 / 3 - 1e-6 && c.boostT <= 0) text("氮氣", bx - bw - 8 * S, by - 6 * S, 14 * S, "#7ff0ff", "right");
+  // 方向指示
+  const gw = Math.min(180 * S, r.w * 0.3), gx = r.w / 2, gy = game.duo && game.input === "hand" ? r.h * 0.6 : r.h - m - 6 * S;
+  if (!(game.duo && game.input === "hand")) { g.fillStyle = "rgba(6,8,20,.6)"; g.fillRect(gx - gw / 2, gy - 6 * S, gw, 8 * S); g.fillStyle = c.drift ? "#ffb547" : P.color; const q = c.steer * gw / 2; g.fillRect(gx + Math.min(0, q), gy - 6 * S, Math.abs(q), 8 * S); g.fillStyle = "#fff"; g.fillRect(gx - 1, gy - 9 * S, 2, 14 * S); }
+  // 急彎預告
+  if (c.finish == null && game.mode === "race") { const k = T.maxK(c.dist, 20, 40 + c.v * 1.5), vs = cornerSpeed(k, ALAT * 1.1);
+    if (Math.abs(k) > 1 / 90) { const hot = c.v > vs * 1.08, col = hot ? "#ff4d6d" : "#ffcf3f", ax = r.w / 2, ay = r.h * 0.2, d = Math.sign(k); g.strokeStyle = col; g.lineWidth = 8 * S; g.lineJoin = "miter"; g.beginPath(); for (const o of [-1, 0, 1]) { const x = ax + o * 22 * S; g.moveTo(x - d * 8 * S, ay - 15 * S); g.lineTo(x + d * 8 * S, ay); g.lineTo(x - d * 8 * S, ay + 15 * S); } g.stroke(); if (hot && settings.assist !== "full") text("煞車", ax, ay + 40 * S, 20 * S, col, "center"); } }
+  if (c.drift && game.mode === "race") text("甩尾", r.w / 2, r.h * 0.72, 22 * S, "#ffb547", "center");
+  if (game.ghost && game.mode === "race") { const gd = ghostGap(c); if (gd != null) text(`${gd > 0 ? "落後" : "領先"} ${Math.abs(gd).toFixed(1)} 秒`, r.w / 2, m + 24 * S, 20 * S, gd > 0 ? "#ff8fa3" : "#7cff6b", "center"); }
+  if (P.msg) { P.msg.t -= dt; const k = clamp(P.msg.t / 0.3, 0, 1), z = 1 + clamp((P.msg.t - P.msg.t0 + 0.2) / 0.2, 0, 1) * 0.5; g.globalAlpha = k; text(P.msg.text, r.w / 2, r.h * 0.36, 48 * S * z, P.msg.color, "center", 900); g.globalAlpha = 1; if (P.msg.t <= 0) P.msg = null; }
+  if (game.mode === "grid" && game.cd > 0) { const n = Math.min(3, Math.floor(game.cd)); if (n > 0) text(String(n), r.w / 2, r.h * 0.42, 120 * S * (1 + (game.cd % 1) * 0.35), "#fff", "center", 900); }
+  if (game.input === "hand" && game.mode === "ready") {
+    const ok = P.ctl.seen > 0, w = settings.grip === "wheel"; text(w ? "雙手握拳舉到胸前" : "一手握拳舉到胸前", r.w / 2, r.h * 0.36, 34 * S, "#fff", "center", 900); text(w ? "像握著方向盤一樣" : "左右傾斜手腕轉彎", r.w / 2, r.h * 0.36 + 34 * S, 20 * S, "#b8c2e6", "center", 600);
+    text(ok ? "抓到了，準備出發" : "還沒看到" + (w ? "兩隻手" : "手"), r.w / 2, r.h * 0.36 + 70 * S, 22 * S, ok ? "#7cff6b" : "#ffb547", "center"); text("按空白鍵或點畫面可直接開始", r.w / 2, r.h * 0.36 + 98 * S, 14 * S, "#8a93b8", "center", 600);
+  } else if (game.input === "hand" && game.mode === "race" && c.finish == null && P.ctl.lost > 0.7 && !P.keys.l && !P.keys.r) text("看不到手", r.w / 2, r.h * 0.5, 26 * S, "#ffb547", "center");
+  g.restore();
+}
+// 和最佳紀錄的車比差幾秒：找出幽靈車開到同一個位置的時間
+function ghostGap(c) { const G = game.ghost, n = G.length / 3; let lo = 0, hi = n - 1; if (c.dist > G[(n - 1) * 3] || c.dist < 0) return null; while (lo < hi) { const m = (lo + hi) >> 1; G[m * 3] < c.dist ? (lo = m + 1) : (hi = m); } return game.time - lo * 0.1; }
+function placeGhost() {
+  if (!ghostMesh) return; const G = game.ghost, q = game.time / 0.1, i = Math.floor(q), n = G.length / 3; ghostMesh.visible = i < n - 1; if (!ghostMesh.visible) return; const f = q - i, v = (k) => lerp(G[i * 3 + k], G[(i + 1) * 3 + k], f);
+  T.at(v(0), tp); ghostMesh.position.set(tp.x + Math.cos(tp.th) * v(1), tp.y + 0.03, tp.z + Math.sin(tp.th) * v(1)); ghostMesh.rotation.y = -(tp.th + v(2));
+}
+// 鏡頭預覽：手的骨架、方向盤與目前動作
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+let lastHands = [];
+function drawCam() {
+  const w = camUi.clientWidth, h = camUi.clientHeight; if (!w || !h) return; if (camUi.width !== w * 2) { camUi.width = w * 2; camUi.height = h * 2; } cg.setTransform(2, 0, 0, 2, 0, 0); cg.clearRect(0, 0, w, h);
+  if (game.duo) { cg.fillStyle = "rgba(255,255,255,.35)"; cg.fillRect(w / 2 - 0.5, 0, 1, h); }
+  for (const { lm, p } of lastHands) { cg.strokeStyle = players[p].color; cg.lineWidth = 2; cg.beginPath(); for (const [a, b] of BONES) { cg.moveTo((1 - lm[a].x) * w, lm[a].y * h); cg.lineTo((1 - lm[b].x) * w, lm[b].y * h); } cg.stroke(); }
+  if (settings.grip === "wheel") for (const P of activePlayers()) { const c = P.ctl; if (!c.L || c.lostPair > 0.35) continue; const x1 = c.L.x * h, y1 = c.L.y * h, x2 = c.R.x * h, y2 = c.R.y * h, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, r = Math.hypot(x2 - x1, y2 - y1) / 2; cg.strokeStyle = c.brake ? "#ff4d6d" : "rgba(255,255,255,.85)"; cg.lineWidth = 4; cg.beginPath(); cg.arc(cx, cy, r, 0, 7); cg.moveTo(x1, y1); cg.lineTo(x2, y2); cg.stroke(); }
+  const tip = activePlayers().map((P) => { const c = P.ctl, n = game.duo ? P.name + " " : ""; if (c.lost > 0.4) return n + "看不到手"; if (settings.grip === "wheel" && c.lostPair > 0.4) return n + "只看到一隻手"; if (c.brake) return n + "煞車"; const a = Math.round(c.ang); return n + (Math.abs(a) < 4 ? "直行" : `${a > 0 ? "右" : "左"}轉 ${Math.abs(a)}°`); }).join("　"); if ($("camTip").textContent !== tip) $("camTip").textContent = tip;
+}
+
+// ===== 鏡頭與模型 =====
+let mp = null, landmarker = null, lastVideoTime = -1, lastDet = 0, lastTs = 0;
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw { title: "此環境無法使用鏡頭", msg: "瀏覽器只允許在 HTTPS 或 localhost 存取鏡頭。可以先用鍵盤或觸控玩。" };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream;
+    await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
+    await video.play();
+    stream.getVideoTracks()[0].addEventListener("ended", () => { video.srcObject = null; game.input = "keys"; toMenu(); showError("鏡頭已中斷", "攝影機連線已結束，請重新開啟。"); });
+  } catch (e) {
+    const map = {
+      NotAllowedError: ["已拒絕鏡頭權限", "請點網址列左側的鎖頭圖示，把「攝影機」改成「允許」後重新嘗試；或改用鍵盤玩。"],
+      SecurityError: ["已拒絕鏡頭權限", "瀏覽器的安全性設定封鎖了鏡頭。"],
+      NotFoundError: ["找不到鏡頭", "沒有偵測到攝影機，可以改用鍵盤或觸控玩。"],
+      NotReadableError: ["鏡頭被占用", "攝影機可能正被 Teams、Zoom 等程式使用，請關閉後重試。"],
+      OverconstrainedError: ["鏡頭規格不符", "攝影機不支援要求的解析度。"],
+    };
+    const [title, msg] = map[e.name] || ["無法開啟鏡頭", `${e.name || "Error"}：${e.message || e}`];
+    throw { title, msg };
+  }
+}
+async function loadModel() {
+  if (landmarker) return;
+  try { mp = await import(MP_URL); } catch { throw { title: "無法載入 MediaPipe", msg: "請確認網路連線，或防火牆沒有封鎖 cdn.jsdelivr.net。" }; }
+  let fileset;
+  try { fileset = await mp.FilesetResolver.forVisionTasks(MP_WASM); } catch { throw { title: "WASM 載入失敗", msg: "請改用最新版 Chrome 或 Edge。" }; }
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: "VIDEO", numHands: 2,
+    minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.45 });
+  try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch {
+    try { landmarker = await mp.HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+    catch { throw { title: "手部模型載入失敗", msg: "無法從 storage.googleapis.com 下載模型，請檢查網路。" }; }
+  }
+}
+function processHands(res, now) {
+  const asp = (video.videoWidth || 16) / (video.videoHeight || 9), dt = clamp((now - lastDet) / 1000, 0.001, 0.2); lastDet = now;
+  const hs = (res.landmarks || []).map((lm, i) => Object.assign(handFeat(lm, res.worldLandmarks?.[i], asp), { lm }));
+  const by = splitter.split(hs, game.duo, asp);
+  for (const P of activePlayers()) P.ctl.update(by[P.i], dt, settings.grip, settings.sens);
+  lastHands = by.flatMap((a, p) => a.map((h) => ({ lm: h.lm, p })));
+}
+camBtn.addEventListener("click", async () => {
+  audio(); errBox.classList.remove("show"); camBtn.disabled = keyBtn.disabled = true; camBtn.textContent = "開啟鏡頭中…";
+  try {
+    if (!video.srcObject) await startCamera();
+    camBtn.textContent = "載入手部模型…（第一次約 10–30 秒）"; await loadModel();
+    game.input = "hand"; begin();
+  } catch (err) { console.error(err); showError(err.title || "發生錯誤", err.msg || String(err)); }
+  camBtn.disabled = keyBtn.disabled = false; camBtn.textContent = "✋ 開啟鏡頭開始";
+});
+keyBtn.addEventListener("click", () => { audio(); errBox.classList.remove("show"); game.input = "keys"; begin(); });
+$("pauseBtn").addEventListener("click", pause); $("resumeBtn").addEventListener("click", () => { audio(); resume(); });
+for (const id of ["restartBtn", "againBtn"]) $(id).addEventListener("click", () => { audio(); begin(); });
+for (const id of ["quitBtn", "menuBtn"]) $(id).addEventListener("click", toMenu);
+/*VIS*/document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+
+// ===== 主迴圈 =====
+let lastNow = performance.now(), slow = 0;
+function frame(now) {
+  const real = (now - lastNow) / 1000, dt = clamp(real, 0, 0.1); lastNow = now; game.clock += dt;
+  if (game.input === "hand" && game.mode !== "menu" && landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime; try { lastTs = Math.max(now, lastTs + 1); processHands(landmarker.detectForVideo(video, lastTs), now); } catch (e) { console.error(e); }
+  }
+  if (!renderer || !scene) return;
+  const run = !game.paused ? dt : 0;
+  if (run) {
+    if (game.mode === "ready" && activePlayers().every((P) => P.ctl.seen > 0.8)) startCountdown();
+    if (game.mode === "grid") { game.cd -= dt; const n = Math.floor(game.cd); if (n < game.cdN) { game.cdN = n; if (n > 0) sfx.cd(); } if (game.cd < 1) { game.mode = "race"; sfx.go(); for (const P of activePlayers()) { P.ctl.nitro = false; say(P, "出發！", "#7cff6b", 1); } } }
+    const n = Math.max(1, Math.ceil(dt * 60 - 0.01)), h = dt / n;
+    if (game.mode === "race") for (let i = 0; i < n && game.mode === "race"; i++) simulate(h);
+    else if (game.mode === "menu" || game.mode === "result") for (let i = 0; i < n; i++) { for (const c of game.cars) { if (!c.ai) c.ai = makeAI(1, "easy", Math.random); stepAI(c, game.cars, T, h, null); } collide(game.cars, T); }
+  }
+  game.cars.forEach((c, i) => placeCar(carMeshes[i], c, run)); placeGhost();
+  T.orbs.forEach((o, i) => { orbMeshes[i].visible = !(o.off > 0); orbMeshes[i].children[0].rotation.y = game.clock * 2.4; }); updateFx(run);
+  renderer.setScissor(0, 0, W, H); renderer.setViewport(0, 0, W, H);
+  for (const P of activePlayers()) { updateCamera(P, run || 0.0001); sky.position.copy(P.cam.position); const r = P.rect; renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h); renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h); renderer.render(scene, P.cam); }
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, W, H);
+  if (["ready", "grid", "race"].includes(game.mode)) { for (const P of activePlayers()) drawHud(P, run); if (game.duo) { g.fillStyle = "rgba(255,255,255,.6)"; g.fillRect(W / 2 - 1, 0, 2, H); } if (game.input === "hand") drawCam(); }
+  updateEngines(); updateMusic();
+  // 電腦跑不動時自動降低 3D 解析度
+  if (game.mode === "race" && !game.paused && real < 0.5) { slow = lerp(slow, real, 0.02); if (slow > 0.028 && quality > 0.55) { quality *= 0.8; slow = 0.016; resize(); } }
+}
+function loop(now) { requestAnimationFrame(loop); frame(now); }
+renderTracks(); resize(); demo();
+/*RAF*/requestAnimationFrame(loop);
+</script>
+</body>
+</html>

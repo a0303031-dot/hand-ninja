@@ -4,7 +4,7 @@
 - 所有頁面的 HTML 以 JSON 放進同一個檔案，用網址的 #片段 切換（#fruit、#hand-bow/duel…）。
 - MediaPipe 函式庫、WASM、手部模型、three.js 用 gzip + base64 內嵌一份，
   開啟時在瀏覽器裡解壓成 blob 網址，再把頁面裡的 CDN 網址換成 blob 網址後寫入畫面。
-- 只有遊戲頁才解壓函式庫，首頁開得很快；three.js 只有手勢追蹤實驗室會解壓。
+- 只有遊戲頁才解壓函式庫，首頁開得很快；three.js 只有用到 3D 的頁面會解壓。
 
 限制：電腦的 Chrome／Edge 雙擊開啟可用鏡頭；手機打開下載的 HTML 檔，瀏覽器不給鏡頭權限。
 
